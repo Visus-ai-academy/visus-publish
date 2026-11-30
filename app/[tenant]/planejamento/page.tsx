@@ -13,6 +13,7 @@ import { monthSlots, takenKeys, weekOptions, weeklySummary } from "@/lib/plan/ca
 import { DELETABLE_STATUSES } from "@/lib/posts/transitions";
 import { FormatTag } from "@/components/ui/format-tag";
 import { AddItemForm, GenerateAll, RowActions, SuggestForm } from "./plan-forms";
+import { BulkBar, PlanSelection, SelectAll, SelectRow } from "./bulk-delete";
 
 // Cada geração (legenda + arte) roda numa chamada; carrossel pode levar alguns minutos
 export const maxDuration = 300;
@@ -74,6 +75,8 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
   const freeSlots =
     month < current ? [] : monthSlots(month, cadence.slots, today.startsWith(month) ? Number(today.slice(8)) + 1 : 1, taken).filter((x) => zonedToUtc(x.date, x.time, tenant.timezone).getTime() > soonest);
 
+  const deletable = canEdit ? (rows ?? []).filter((r) => DELETABLE.has(r.status)) : [];
+
   return (
     <>
       {header}
@@ -131,7 +134,8 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
         ) : null}
 
         <section>
-          <div className="flex min-w-0 flex-col rounded-lg border border-border">
+          <PlanSelection ids={deletable.map((r) => r.id)}>
+            <div className="flex min-w-0 flex-col rounded-lg border border-border">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5">
               <div>
                 <h2 className="text-[15px] font-semibold">
@@ -143,18 +147,24 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
               </div>
               {canEdit && pending.length ? <GenerateAll slug={tenant.slug} ids={pending.map((r) => r.id)} /> : null}
             </div>
+            {canEdit ? <BulkBar slug={tenant.slug} warnIds={deletable.filter((r) => r.status in WARN).map((r) => r.id)} /> : null}
             {error ? (
               <div className="p-4">
                 <ErrorNote>Não foi possível carregar o planejamento.</ErrorNote>
               </div>
             ) : !rows.length ? (
-              <p className="p-4 text-text-2">Nada planejado para {monthName}. Adicione um tema ou peça sugestões à IA.</p>
+              <p className="p-4 text-text-2">Nada planejado para {monthName}. Adicione um tema, escreva os seus ou peça sugestões à IA.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[660px] border-collapse text-left text-[14px]">
                   <thead>
                     <tr className="border-b border-brand/40 text-[13px] text-brand-dark">
-                      <th className="px-4 py-2 font-medium">Data</th>
+                      {canEdit ? (
+                        <th className="w-px py-0 pl-2 font-medium">
+                          <SelectAll />
+                        </th>
+                      ) : null}
+                      <th className={`${canEdit ? "pr-4" : "px-4"} py-2 font-medium`}>Data</th>
                       <th className="py-2 pr-3 font-medium">
                         <span className="sr-only">Mídia</span>
                       </th>
@@ -172,7 +182,8 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
                       const waitingVideo = r.status === "planned" && r.format === "reels" && !!r.caption && !r.post_media.length;
                       return (
                         <tr key={r.id} className="border-b border-row align-top">
-                          <td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums">{fmt.format(new Date(r.scheduled_at))}</td>
+                          {canEdit ? <td className="w-px py-1 pl-2">{DELETABLE.has(r.status) ? <SelectRow id={r.id} label={r.theme} /> : null}</td> : null}
+                          <td className={`whitespace-nowrap ${canEdit ? "pr-4" : "px-4"} py-3 font-semibold tabular-nums`}>{fmt.format(new Date(r.scheduled_at))}</td>
                           <td className="py-2 pr-3">
                             <Thumb {...thumbOf(r.id)} alt={r.theme} />
                           </td>
@@ -205,7 +216,8 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
                 </table>
               </div>
             )}
-          </div>
+            </div>
+          </PlanSelection>
         </section>
       </div>
     </>

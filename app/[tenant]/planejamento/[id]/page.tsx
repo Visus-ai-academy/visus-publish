@@ -7,7 +7,7 @@ import { can } from "@/lib/auth/permissions";
 import { FORMAT_LABELS } from "@/lib/posts/upload";
 import { resolveTenant } from "@/lib/tenant";
 import { RowActions } from "../plan-forms";
-import { AttachMedia, AutoRefresh, CaptionEditor, RegeneratePanel, ResubmitButton } from "./item-forms";
+import { AttachMedia, AutoRefresh, CaptionEditor, RegeneratePanel, ResubmitButton, ThemeEditor } from "./item-forms";
 
 export const maxDuration = 300;
 
@@ -100,6 +100,9 @@ export default async function PlanItemPage({ params }: PageProps<"/[tenant]/plan
             {canEdit && !media.length && ["planned", "rejected"].includes(post.status) ? <AttachMedia slug={tenant.slug} postId={post.id} format={post.format} /> : null}
           </div>
           <div className="flex flex-col gap-3">
+            {canEdit && EDITABLE.has(post.status) && post.origin === "ai" ? (
+              <ThemeEditor key={post.theme} slug={tenant.slug} postId={post.id} initial={post.theme} generated={!!post.caption || media.length > 0} />
+            ) : null}
             {canEdit && EDITABLE.has(post.status) && post.format !== "story" ? (
               <CaptionEditor key={post.caption ?? ""} slug={tenant.slug} postId={post.id} initial={post.caption ?? ""} />
             ) : (

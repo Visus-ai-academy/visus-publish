@@ -215,3 +215,43 @@ describe("sugerir por semana", () => {
     expect(w[0].start).toBe("2026-11-30");
   });
 });
+
+import { assignOwnThemes, parseThemeList } from "./prompts/plan";
+
+describe("temas escritos pela equipe", () => {
+  it("lê um tema por linha, tira marcadores e numeração e ignora repetidos e linhas curtas", () => {
+    expect(parseThemeList("1. Lançamento do Vector\n- Bastidor do Pulse\n\n• lançamento do vector\nok\n  2) Pergunta da semana  ")).toEqual([
+      "Lançamento do Vector",
+      "Bastidor do Pulse",
+      "Pergunta da semana",
+    ]);
+  });
+
+  it("ocupa as primeiras vagas em ordem e devolve as vagas e os temas que sobraram", () => {
+    const slots = monthSlots("2026-12", [{ weekday: 1, time: "18:00", format: "image" }], 1, new Set()).slice(0, 2);
+    const a = assignOwnThemes(["A", "B", "C"], slots);
+    expect(a.items.map((i) => `${i.date} ${i.theme}`)).toEqual(["2026-12-07 A", "2026-12-14 B"]);
+    expect(a.rest).toEqual([]);
+    expect(a.left).toEqual(["C"]);
+    expect(assignOwnThemes(["A"], slots).rest).toHaveLength(1);
+  });
+});
+
+describe("menos cara de IA", () => {
+  it("arte pede fotografia real, evita clichês e sai sem texto no quadro do vídeo", () => {
+    const p = imagePrompt({ theme: "T", title: "Título", format: "image" });
+    expect(p).toContain("fotografia real");
+    expect(p).toContain("hologramas");
+    const frame = imagePrompt({ theme: "T", title: "Título", format: "reels", noText: true });
+    expect(frame).toContain("Sem texto escrito na imagem.");
+    expect(frame).not.toContain('"Título"');
+  });
+
+  it("orientação dos temas é obrigatória e nomes próprios não são interpretados", () => {
+    const slots = monthSlots("2026-12", [{ weekday: 1, time: "18:00", format: "story" }], 1, new Set()).slice(0, 1);
+    const p = themesPrompt({ monthLabel: "dezembro de 2026", username: "c", existing: [], slots, hint: "Vector, Pulse" });
+    expect(p.user).toContain("Orientação obrigatória de quem planeja: Vector, Pulse");
+    expect(p.system).toContain("sem traduzir nem interpretar");
+    expect(p.system).toContain("Evite clichês de IA");
+  });
+});

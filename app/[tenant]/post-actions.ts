@@ -182,6 +182,26 @@ export async function deletePost(slug: string, postId: string): Promise<Result> 
   return { ok: true };
 }
 
+/** Exclui vários posts de uma vez (seleção no Planejamento). Os que já foram para a publicação ficam. */
+export async function deletePosts(slug: string, postIds: string[]): Promise<Result<{ deleted: number; skipped: number }>> {
+  const { tenant, role, supabase } = await resolveTenant(slug);
+  if (!can(role, "edit_content")) return { ok: false, error: "Seu papel não permite excluir posts." };
+  const ids = z.array(uuid).min(1, "Selecione ao menos um item.").max(500, "Selecione no máximo 500 itens.").safeParse([...new Set(postIds)]);
+  if (!ids.success) return { ok: false, error: ids.error.issues[0].message };
+  const { data, error } = await supabase.from("posts").delete().eq("tenant_id", tenant.id).in("id", ids.data).in("status", [...DELETABLE_STATUSES]).select("id");
+  if (error) return { ok: false, error: "Não foi possível excluir." };
+  const deleted = (data ?? []).map((r) => r.id);
+  await Promise.all(
+    deleted.map(async (id) => {
+      const { data: files } = await supabase.storage.from("media").list(`${tenant.id}/${id}`);
+      if (files?.length) await supabase.storage.from("media").remove(files.map((f) => `${tenant.id}/${id}/${f.name}`));
+    }),
+  );
+  refresh(slug);
+  revalidatePath(`/${slug}/planejamento`);
+  return { ok: true, deleted: deleted.length, skipped: ids.data.length - deleted.length };
+}
+
 export async function retryPublish(slug: string, postId: string): Promise<Result> {
   const { role, supabase } = await resolveTenant(slug);
   if (!can(role, "publish")) return { ok: false, error: "Seu papel não permite publicar." };

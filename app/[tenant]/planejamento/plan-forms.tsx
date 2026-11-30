@@ -9,6 +9,7 @@ import { ErrorNote } from "@/components/ui/states";
 import { Notice } from "@/components/ui/status";
 import { FORMATS, FORMAT_LABELS } from "@/lib/posts/upload";
 import type { WeekOption } from "@/lib/plan/cadence";
+import { parseThemeList } from "@/lib/ai/prompts/plan";
 import { addPlanItem, generateItem, suggestPlan } from "./actions";
 import { DeletePostButton } from "../delete-post-button";
 
@@ -77,9 +78,22 @@ export function SuggestForm({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [week, setWeek] = useState("");
+  const [themes, setThemes] = useState("");
+  const [fill, setFill] = useState(true);
   // A semana escolhida some da lista depois de preenchida: volta para o mês inteiro
   const chosen = weeks.find((w) => w.start === week);
   const free = chosen ? chosen.free : cadence.free;
+  const ownCount = parseThemeList(themes).length;
+  const period = chosen ? `a semana de ${chosen.label}` : monthName;
+  const label = pending
+    ? ownCount && !fill
+      ? "Adicionando…"
+      : "Pensando nos temas…"
+    : ownCount
+      ? fill && ownCount < free
+        ? `Adicionar meus temas e completar ${period}`
+        : `Adicionar meus temas em ${period}`
+      : `Sugerir temas para ${period}`;
   return (
     <form
       className="flex flex-col gap-3"
@@ -89,14 +103,28 @@ export function SuggestForm({
         setError(null);
         setDone(null);
         start(async () => {
-          const r = await suggestPlan(slug, { accountId, month, week: chosen?.start, hint: String(fd.get("hint") ?? "") || undefined });
+          const r = await suggestPlan(slug, { accountId, month, week: chosen?.start, hint: String(fd.get("hint") ?? "") || undefined, themes: themes || undefined, fill });
           if (!r.ok) return setError(r.error);
           setWeek("");
-          setDone(`${r.added} temas adicionados nas vagas da cadência. Revise e gere as legendas e artes.`);
+          setThemes("");
+          const parts = [
+            r.own ? `${r.own} ${r.own === 1 ? "tema seu adicionado" : "temas seus adicionados"}` : "",
+            r.added - r.own ? `${r.added - r.own} ${r.added - r.own === 1 ? "tema da IA" : "temas da IA"}` : "",
+          ].filter(Boolean);
+          setDone(
+            [
+              `${parts.join(" e ")} nas vagas da cadência.`,
+              r.left ? `${r.left} ${r.left === 1 ? "tema não coube" : "temas não couberam"}: não havia vaga livre.` : "",
+              r.aiError ? `A IA não completou as outras vagas: ${r.aiError}` : "",
+              "Revise e gere as legendas e artes.",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          );
         });
       }}
     >
-      <h2 className="text-[15px] font-semibold">Sugerir temas com IA</h2>
+      <h2 className="text-[15px] font-semibold">Temas do mês</h2>
       <div className="flex flex-col gap-1 rounded-md border border-brand/30 bg-brand-soft/60 px-3 py-2.5 text-[14px]">
         <p>
           <span className="font-semibold text-brand-dark">Cadência:</span> {cadence.summary}
@@ -123,14 +151,43 @@ export function SuggestForm({
           </Select>
         </Field>
       ) : null}
-      <Field label="Orientação (opcional)" htmlFor="s-hint">
-        <Input id="s-hint" name="hint" maxLength={300} placeholder="Ex.: campanha de fim de ano" className="w-full" />
-      </Field>
-      <p className="text-[13px] text-muted-fg">A IA dá um tema para cada vaga livre, no dia, horário e formato da cadência. Reels sai com legenda; o vídeo é enviado pela equipe no item.</p>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="s-themes" className="text-[13px] font-medium text-text-2">
+          Seus temas (opcional)
+        </label>
+        <textarea
+          id="s-themes"
+          value={themes}
+          onChange={(e) => setThemes(e.target.value)}
+          maxLength={12000}
+          rows={4}
+          placeholder={"Um tema por linha. Ex.:\nLançamento do Vector: o que muda na rotina da equipe\nBastidor: como montamos o Pulse"}
+          className="rounded-md border border-border-strong px-3 py-2 text-[14px] placeholder:text-muted-fg"
+        />
+        <p className="text-[13px] text-muted-fg tabular-nums">
+          {ownCount
+            ? `${ownCount} ${ownCount === 1 ? "tema" : "temas"}. ${ownCount > free ? `Só cabem ${free}; os outros ficam de fora.` : "Entram nas primeiras vagas livres, do jeito que você escreveu."}`
+            : "Entram nas primeiras vagas livres, do jeito que você escreveu."}
+        </p>
+        {ownCount && ownCount < free ? (
+          <label className="flex min-h-10 cursor-pointer items-center gap-2 text-[14px]">
+            <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} className="size-4" />
+            Completar as outras {free - ownCount} {free - ownCount === 1 ? "vaga" : "vagas"} com temas da IA
+          </label>
+        ) : null}
+      </div>
+      {!ownCount || (fill && ownCount < free) ? (
+        <Field label="Assunto para a IA (opcional)" htmlFor="s-hint">
+          <Input id="s-hint" name="hint" maxLength={300} placeholder="Ex.: lançamento do Vector e do Pulse, campanha de fim de ano" className="w-full" />
+        </Field>
+      ) : null}
+      <p className="text-[13px] text-muted-fg">
+        A IA dá um tema para cada vaga livre, no dia, horário e formato da cadência, e segue o assunto que você escrever. Reels sai com legenda; o vídeo é enviado pela equipe no item.
+      </p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {done ? <Notice tone="success">{done}</Notice> : null}
       <Button type="submit" variant="secondary" disabled={pending || free === 0} className="self-start">
-        {pending ? "Pensando nos temas…" : chosen ? `Sugerir temas para a semana de ${chosen.label}` : `Sugerir temas para ${monthName}`}
+        {label}
       </Button>
     </form>
   );

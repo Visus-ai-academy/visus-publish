@@ -8,7 +8,48 @@ import { Notice } from "@/components/ui/status";
 import { createClient } from "@/lib/supabase/client";
 import { hashtagCount, uploadErrorMessage, type Format } from "@/lib/posts/upload";
 import { discardMedia, finalizeDraft } from "../../post-actions";
-import { attachPaths, generateItem, resubmit, saveCaption } from "../actions";
+import { attachPaths, generateItem, resubmit, saveCaption, saveTheme } from "../actions";
+
+/** Troca o tema do item. Com legenda ou arte já feitas, lembra de gerar de novo. */
+export function ThemeEditor({ slug, postId, initial, generated }: { slug: string; postId: string; initial: string; generated: boolean }) {
+  const router = useRouter();
+  const [theme, setTheme] = useState(initial);
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await saveTheme(slug, postId, theme);
+          if (!r.ok) return setMsg({ ok: false, text: r.error });
+          setMsg({ ok: true, text: generated ? "Tema salvo. Peça uma nova legenda e uma nova arte abaixo para seguirem o tema novo." : "Tema salvo." });
+          router.refresh();
+        });
+      }}
+    >
+      <label htmlFor="theme" className="text-[13px] font-medium text-text-2">
+        Tema
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <input
+          id="theme"
+          value={theme}
+          onChange={(e) => setTheme(e.target.value)}
+          required
+          minLength={3}
+          maxLength={120}
+          className="h-10 min-w-0 flex-1 rounded-md border border-border-strong px-3 text-[14px]"
+        />
+        <Button type="submit" variant="secondary" disabled={pending || theme.trim() === initial || theme.trim().length < 3}>
+          {pending ? "Salvando…" : "Salvar tema"}
+        </Button>
+      </div>
+      {msg ? msg.ok ? <Notice tone="success">{msg.text}</Notice> : <ErrorNote>{msg.text}</ErrorNote> : null}
+    </form>
+  );
+}
 
 export function CaptionEditor({ slug, postId, initial }: { slug: string; postId: string; initial: string }) {
   const [caption, setCaption] = useState(initial);

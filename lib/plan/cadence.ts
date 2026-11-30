@@ -16,7 +16,12 @@ export type Slot = z.infer<typeof slotSchema>;
 export const cadenceSchema = z
   .array(slotSchema)
   .max(40, "No máximo 40 posts por semana.")
-  .refine((s) => new Set(s.map((x) => `${x.weekday} ${x.time}`)).size === s.length, "Há dois slots de post no mesmo dia e horário. Mude o horário ou desmarque o dia repetido.");
+  // Formatos diferentes podem sair no mesmo horário (ex.: foto e stories às 18:00).
+  // Só repetir o mesmo formato no mesmo dia e horário é conflito.
+  .refine(
+    (s) => new Set(s.map((x) => `${x.weekday} ${x.time} ${x.format}`)).size === s.length,
+    "Há dois slots do mesmo formato no mesmo dia e horário. Mude o horário ou desmarque o dia repetido.",
+  );
 
 /** Padrão de uma conta nova (editável): 5 posts por semana, formatos variados. */
 export const DEFAULT_CADENCE: Slot[] = [
@@ -42,15 +47,14 @@ export function readCadence(raw: unknown): Slot[] {
 export type MonthSlot = { date: string; day: number; time: string; format: Format };
 
 /**
- * Chaves das vagas ocupadas pelos posts que já existem: "YYYY-MM-DD HH:MM" (mesmo horário)
- * e "YYYY-MM-DD formato" (mesmo formato no dia), no fuso do cliente. Assim, mudar a
- * cadência não cria um segundo post do mesmo formato num dia que já tem um.
+ * Chaves das vagas ocupadas pelos posts que já existem: "YYYY-MM-DD formato" (mesmo
+ * formato no dia), no fuso do cliente. Assim, mudar a cadência não cria um segundo post
+ * do mesmo formato num dia que já tem um, e formatos diferentes convivem no mesmo horário.
  */
 export function takenKeys(posts: { scheduled_at: string; format: string }[], timezone: string): Set<string> {
   const out = new Set<string>();
   for (const p of posts) {
-    const { date, time } = utcToZoned(new Date(p.scheduled_at), timezone);
-    out.add(`${date} ${time}`);
+    const { date } = utcToZoned(new Date(p.scheduled_at), timezone);
     out.add(`${date} ${p.format}`);
   }
   return out;
@@ -58,7 +62,7 @@ export function takenKeys(posts: { scheduled_at: string; format: string }[], tim
 
 /**
  * Vagas do mês ("2026-12") a partir do dia `firstDay`, sem as que já têm post
- * no mesmo horário ou no mesmo formato naquele dia (ver `takenKeys`).
+ * do mesmo formato naquele dia (ver `takenKeys`).
  */
 export function monthSlots(month: string, slots: Slot[], firstDay: number, taken: Set<string>): MonthSlot[] {
   const [y, m] = month.split("-").map(Number);
@@ -68,7 +72,7 @@ export function monthSlots(month: string, slots: Slot[], firstDay: number, taken
     const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     const date = `${month}-${String(d).padStart(2, "0")}`;
     for (const s of slots) {
-      if (s.weekday !== weekday || taken.has(`${date} ${s.time}`) || taken.has(`${date} ${s.format}`)) continue;
+      if (s.weekday !== weekday || taken.has(`${date} ${s.format}`)) continue;
       out.push({ date, day: d, time: s.time, format: s.format });
     }
   }

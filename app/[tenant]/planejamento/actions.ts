@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { complianceFor } from "@/lib/ai/caption";
 import { generatePost, PlanError, suggestCadence, suggestThemes } from "@/lib/ai/plan";
-import { cadenceSchema, monthSlots, sortSlots, takenKeys, type Slot } from "@/lib/plan/cadence";
+import { cadenceSchema, monthSlots, sortSlots, takenKeys, weekStart, type Slot } from "@/lib/plan/cadence";
 import { loadCadence } from "@/lib/plan/load";
 import { providersFromEnv } from "@/lib/ai/providers";
 import { can } from "@/lib/auth/permissions";
@@ -58,6 +58,8 @@ const suggestSchema = z.object({
   accountId: z.string().uuid("Escolha a conta."),
   month: z.string().regex(/^\d{4}-\d{2}$/),
   hint: z.string().trim().max(300).optional(),
+  /** Segunda-feira da semana escolhida; sem ela, o mês inteiro. */
+  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 /** Preenche com temas da IA as vagas livres da cadência da conta no mês. */
@@ -84,8 +86,10 @@ export async function suggestPlan(slug: string, raw: unknown): Promise<Result<{ 
       .gte("scheduled_at", start.toISOString())
       .lt("scheduled_at", end.toISOString());
     const taken = takenKeys(inMonth ?? [], tenant.timezone);
-    const slots = monthSlots(s.month, cadence.slots, firstDay, taken).filter((x) => zonedToUtc(x.date, x.time, tenant.timezone).getTime() > Date.now() + 60 * 60_000);
-    if (!slots.length) return { ok: false, error: "Todas as vagas da cadência deste mês já têm tema." };
+    const slots = monthSlots(s.month, cadence.slots, firstDay, taken).filter(
+      (x) => zonedToUtc(x.date, x.time, tenant.timezone).getTime() > Date.now() + 60 * 60_000 && (!s.week || weekStart(x.date) === s.week),
+    );
+    if (!slots.length) return { ok: false, error: s.week ? "Todas as vagas desta semana já têm tema." : "Todas as vagas da cadência deste mês já têm tema." };
 
     const { data: existing } = await supabase
       .from("posts")

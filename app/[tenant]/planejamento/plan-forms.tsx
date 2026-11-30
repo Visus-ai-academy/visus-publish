@@ -8,6 +8,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { ErrorNote } from "@/components/ui/states";
 import { Notice } from "@/components/ui/status";
 import { FORMATS, FORMAT_LABELS } from "@/lib/posts/upload";
+import type { WeekOption } from "@/lib/plan/cadence";
 import { addPlanItem, generateItem, suggestPlan } from "./actions";
 import { DeletePostButton } from "../delete-post-button";
 
@@ -62,17 +63,23 @@ export function SuggestForm({
   accountId,
   month,
   monthName,
+  weeks,
   cadence,
 }: {
   slug: string;
   accountId: string;
   month: string;
   monthName: string;
+  weeks: WeekOption[];
   cadence: { summary: string; saved: boolean; free: number; href: string };
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [week, setWeek] = useState("");
+  // A semana escolhida some da lista depois de preenchida: volta para o mês inteiro
+  const chosen = weeks.find((w) => w.start === week);
+  const free = chosen ? chosen.free : cadence.free;
   return (
     <form
       className="flex flex-col gap-3"
@@ -82,8 +89,9 @@ export function SuggestForm({
         setError(null);
         setDone(null);
         start(async () => {
-          const r = await suggestPlan(slug, { accountId, month, hint: String(fd.get("hint") ?? "") || undefined });
+          const r = await suggestPlan(slug, { accountId, month, week: chosen?.start, hint: String(fd.get("hint") ?? "") || undefined });
           if (!r.ok) return setError(r.error);
+          setWeek("");
           setDone(`${r.added} temas adicionados nas vagas da cadência. Revise e gere as legendas e artes.`);
         });
       }}
@@ -101,14 +109,28 @@ export function SuggestForm({
           Editar cadência
         </Link>
       </div>
+      {weeks.length > 1 ? (
+        <Field label="Período" htmlFor="s-week">
+          <Select id="s-week" value={chosen ? week : ""} onChange={(e) => setWeek(e.target.value)} className="w-full tabular-nums">
+            <option value="">
+              {monthName[0].toUpperCase() + monthName.slice(1)} inteiro ({cadence.free} {cadence.free === 1 ? "vaga" : "vagas"})
+            </option>
+            {weeks.map((w) => (
+              <option key={w.start} value={w.start}>
+                Semana de {w.label} ({w.free} {w.free === 1 ? "vaga" : "vagas"})
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
       <Field label="Orientação (opcional)" htmlFor="s-hint">
         <Input id="s-hint" name="hint" maxLength={300} placeholder="Ex.: campanha de fim de ano" className="w-full" />
       </Field>
       <p className="text-[13px] text-muted-fg">A IA dá um tema para cada vaga livre, no dia, horário e formato da cadência. Reels sai com legenda; o vídeo é enviado pela equipe no item.</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {done ? <Notice tone="success">{done}</Notice> : null}
-      <Button type="submit" variant="secondary" disabled={pending || cadence.free === 0} className="self-start">
-        {pending ? "Pensando nos temas…" : `Sugerir temas para ${monthName}`}
+      <Button type="submit" variant="secondary" disabled={pending || free === 0} className="self-start">
+        {pending ? "Pensando nos temas…" : chosen ? `Sugerir temas para a semana de ${chosen.label}` : `Sugerir temas para ${monthName}`}
       </Button>
     </form>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imagePrompt, themesOutputSchema, themesPrompt, toItems } from "./prompts/plan";
+import { chunk, imagePrompt, themesOutputSchema, themesPrompt, toItems } from "./prompts/plan";
 import { captionPrompt } from "./prompts/caption";
 import { cadenceOutputSchema, toSlots } from "./prompts/cadence";
 import { monthSlots } from "@/lib/plan/cadence";
@@ -191,5 +191,27 @@ describe("formatos diferentes no mesmo horário", () => {
     const v = monthSlots("2026-12", [{ weekday: 1, time: "18:00", format: "image" }, { weekday: 1, time: "18:00", format: "story" }], 7, taken);
     expect(v.filter((x) => x.date === "2026-12-07").map((x) => x.format)).toEqual(["story"]);
     expect(v.filter((x) => x.date === "2026-12-14").map((x) => x.format).sort()).toEqual(["image", "story"]);
+  });
+});
+
+describe("mês cheio de vagas", () => {
+  it("aceita resposta com mais de 60 temas e divide as vagas em lotes de 20", () => {
+    const slots = Array.from({ length: 62 }, (_, n) => ({ date: "2026-12-01", day: 1, time: "18:00", format: "story" as const, n }));
+    expect(chunk(slots).map((b) => b.length)).toEqual([20, 20, 20, 2]);
+    const out = themesOutputSchema.safeParse({ temas: slots.map((_, n) => ({ vaga: n + 1, tema: `Tema número ${n + 1}` })) });
+    expect(out.success).toBe(true);
+  });
+});
+
+import { weekOptions, weekStart } from "@/lib/plan/cadence";
+
+describe("sugerir por semana", () => {
+  it("agrupa as vagas livres de segunda a domingo, só com os dias do mês", () => {
+    expect(weekStart("2026-12-06")).toBe("2026-11-30");
+    expect(weekStart("2026-12-07")).toBe("2026-12-07");
+    const c = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, time: "18:00", format: "story" as const }));
+    const w = weekOptions(monthSlots("2026-12", c, 1, new Set()), "2026-12");
+    expect(w.map((x) => `${x.label} ${x.free}`)).toEqual(["1 a 6 de dez 6", "7 a 13 de dez 7", "14 a 20 de dez 7", "21 a 27 de dez 7", "28 a 31 de dez 4"]);
+    expect(w[0].start).toBe("2026-11-30");
   });
 });

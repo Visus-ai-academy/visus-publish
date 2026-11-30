@@ -5,13 +5,23 @@ import type { Brand } from "./caption";
 
 export const FORMAT_WORD = { foto: "image", carrossel: "carousel", reels: "reels", stories: "story" } as const satisfies Record<string, Format>;
 
-/** A IA dá um tema para cada vaga numerada da cadência. */
+/** Quantas vagas vão em cada pedido à IA. Meses cheios (60+ vagas) saem em vários lotes. */
+export const THEMES_BATCH = 20;
+
+/** A IA dá um tema para cada vaga numerada da cadência. Entradas a mais são ignoradas em `toItems`. */
 export const themesOutputSchema = z.object({
   temas: z
-    .array(z.object({ vaga: z.coerce.number().int().min(1), tema: z.string().trim().min(3).max(120) }))
+    .array(z.object({ vaga: z.coerce.number().int().min(1), tema: z.string().trim().min(3).max(160) }))
     .min(1)
-    .max(60),
+    .max(200),
 });
+
+/** Divide as vagas em lotes de `size`. */
+export function chunk<T>(list: T[], size = THEMES_BATCH): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
 
 export type ThemeItem = { date: string; day: number; time: string; format: Format; theme: string };
 
@@ -22,7 +32,7 @@ export function toItems(out: z.infer<typeof themesOutputSchema>, slots: MonthSlo
   const items: ThemeItem[] = [];
   for (const t of out.temas) {
     const slot = slots[t.vaga - 1];
-    const theme = t.tema.replace(/\s+/g, " ");
+    const theme = t.tema.replace(/\s+/g, " ").slice(0, 120);
     if (!slot || seenSlot.has(t.vaga) || seenTheme.has(theme.toLowerCase())) continue;
     seenSlot.add(t.vaga);
     seenTheme.add(theme.toLowerCase());
@@ -64,7 +74,7 @@ export function themesPrompt(i: ThemesPromptInput): { system: string; user: stri
     b.tone ? `Tom de voz: ${b.tone}` : "",
     b.audience ? `Público: ${b.audience}` : "",
     b.forbidden_topics ? `Não fale de: ${b.forbidden_topics}` : "",
-    i.existing.length ? `Já planejados (não repita): ${i.existing.slice(0, 40).join("; ")}` : "",
+    i.existing.length ? `Já planejados (não repita): ${i.existing.slice(0, 80).join("; ")}` : "",
     i.learnings?.length ? `A análise do desempenho da conta mostrou que funciona melhor (priorize): ${i.learnings.join("; ")}` : "",
     i.hint ? `Orientação: ${i.hint}` : "",
     `Vagas:\n${vagas.join("\n")}`,

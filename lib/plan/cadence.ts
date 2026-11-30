@@ -108,3 +108,31 @@ export function groupSlots(slots: Slot[]): SlotRow[] {
 export function expandRows(rows: SlotRow[]): Slot[] {
   return sortSlots(rows.flatMap((r) => r.days.map((weekday) => ({ weekday, time: r.time, format: r.format }))));
 }
+
+/** Segunda-feira ("YYYY-MM-DD") da semana do dia informado. */
+export function weekStart(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+export type WeekOption = { start: string; label: string; free: number };
+
+/** Semanas (segunda a domingo) que têm vagas livres, para sugerir temas só de uma semana. */
+export function weekOptions(slots: MonthSlot[], month: string): WeekOption[] {
+  const weeks = new Map<string, number>();
+  for (const s of slots) weeks.set(weekStart(s.date), (weeks.get(weekStart(s.date)) ?? 0) + 1);
+  const [y, m] = month.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const monthShort = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2000, m - 1, 1))).replace(".", "");
+  return [...weeks.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([start, free]) => {
+      // Só os dias do mês: a semana pode começar no mês anterior ou terminar no seguinte
+      const first = Number(start.slice(5, 7)) === m ? Number(start.slice(8)) : 1;
+      const lastDay = new Date(`${start}T12:00:00Z`);
+      lastDay.setUTCDate(lastDay.getUTCDate() + 6);
+      const last = lastDay.getUTCMonth() + 1 === m ? lastDay.getUTCDate() : daysInMonth;
+      return { start, label: `${first} a ${last} de ${monthShort}`, free };
+    });
+}

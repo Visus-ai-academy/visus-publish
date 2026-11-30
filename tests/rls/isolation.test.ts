@@ -359,3 +359,86 @@ describe("convites", () => {
     expect(must(await adminB.client.from("invitations").select("id").eq("tenant_id", tenantA.id))).toEqual([]);
   });
 });
+
+describe("gestão da equipe", () => {
+  let seq = 0;
+  async function extraMember(tenantId: string, role: "editor" | "viewer" = "editor") {
+    const u = await createUser(`extra-${++seq}`);
+    must(await service.from("memberships").insert({ tenant_id: tenantId, user_id: u.id, role }).select());
+    return u;
+  }
+
+  async function pendingInvite(tenantId: string, email: string) {
+    return must(
+      await service
+        .from("invitations")
+        .insert({ tenant_id: tenantId, email, role: "editor", token_hash: randomBytes(32).toString("hex") })
+        .select("id")
+        .single(),
+    );
+  }
+
+  it("admin muda o papel e remove alguém do próprio cliente", async () => {
+    const extra = await extraMember(tenantA.id);
+    const changed = must(
+      await adminA.client
+        .from("memberships")
+        .update({ role: "approver" })
+        .eq("tenant_id", tenantA.id)
+        .eq("user_id", extra.id)
+        .select("role"),
+    );
+    expect(changed).toEqual([{ role: "approver" }]);
+
+    const removed = must(
+      await adminA.client.from("memberships").delete().eq("tenant_id", tenantA.id).eq("user_id", extra.id).select("user_id"),
+    );
+    expect(removed).toHaveLength(1);
+    expect(must(await extra.client.from("tenants").select("id"))).toEqual([]);
+  });
+
+  it("quem não é admin não muda papel nem remove ninguém", async () => {
+    const extra = await extraMember(tenantA.id);
+    for (const u of [editorA, approverA, viewerA]) {
+      const upd = await u.client
+        .from("memberships")
+        .update({ role: "admin" })
+        .eq("tenant_id", tenantA.id)
+        .eq("user_id", extra.id)
+        .select();
+      expect(upd.data ?? []).toEqual([]);
+      const del = await u.client.from("memberships").delete().eq("tenant_id", tenantA.id).eq("user_id", extra.id).select();
+      expect(del.data ?? []).toEqual([]);
+    }
+    expect(must(await service.from("memberships").select("role").eq("tenant_id", tenantA.id).eq("user_id", extra.id))).toEqual([
+      { role: "editor" },
+    ]);
+  });
+
+  it("admin de B não mexe na equipe nem nos convites de A", async () => {
+    const extra = await extraMember(tenantA.id);
+    const inv = await pendingInvite(tenantA.id, `${slug(`conv-${++seq}`)}@example.com`);
+
+    const upd = await adminB.client.from("memberships").update({ role: "viewer" }).eq("user_id", extra.id).select();
+    expect(upd.data ?? []).toEqual([]);
+    const del = await adminB.client.from("memberships").delete().eq("user_id", extra.id).select();
+    expect(del.data ?? []).toEqual([]);
+    const cancel = await adminB.client.from("invitations").delete().eq("id", inv.id).select();
+    expect(cancel.data ?? []).toEqual([]);
+
+    expect(must(await service.from("memberships").select("user_id").eq("user_id", extra.id))).toHaveLength(1);
+    expect(must(await service.from("invitations").select("id").eq("id", inv.id))).toHaveLength(1);
+  });
+
+  it("admin cancela convite pendente do próprio cliente; editor não", async () => {
+    const inv = await pendingInvite(tenantA.id, `${slug(`conv-${++seq}`)}@example.com`);
+    const byEditor = await editorA.client.from("invitations").delete().eq("id", inv.id).select();
+    expect(byEditor.data ?? []).toEqual([]);
+    expect(must(await adminA.client.from("invitations").delete().eq("id", inv.id).select("id"))).toHaveLength(1);
+  });
+
+  it("único admin não sai do cliente", async () => {
+    const { error } = await adminB.client.from("memberships").delete().eq("tenant_id", tenantB.id).eq("user_id", adminB.id);
+    expect(error?.message).toMatch(/pelo menos um admin/);
+  });
+});

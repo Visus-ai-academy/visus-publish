@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
+import { InviteLinkNote } from "@/components/invite-link-note";
 import { Field, Input, Select } from "@/components/ui/input";
 import { ErrorNote } from "@/components/ui/states";
 import { createTenant } from "./actions";
@@ -30,12 +31,13 @@ export function CreateTenantForm() {
       </div>
       {state?.error ? <ErrorNote>{state.error}</ErrorNote> : null}
       {state?.link ? (
-        <div className="flex flex-col gap-1.5 rounded-md bg-brand-soft px-3 py-2.5">
-          <p className="text-[13px] text-text-2">
-            {state.name} criado. Envie este link para {state.email} entrar como administrador. Ele vale por 7 dias.
-          </p>
-          <Input readOnly value={state.link} aria-label="Link do convite" onFocus={(e) => e.currentTarget.select()} />
-        </div>
+        <InviteLinkNote
+          prefix={`${state.name} criado.`}
+          link={state.link}
+          email={state.email}
+          emailSent={state.emailSent}
+          emailError={state.emailError}
+        />
       ) : null}
     </form>
   );

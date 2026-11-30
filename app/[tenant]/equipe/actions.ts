@@ -5,7 +5,7 @@ import { can } from "@/lib/auth/permissions";
 import { createInvitation, inviteSchema } from "@/lib/invitations/create";
 import { resolveTenant } from "@/lib/tenant";
 
-export type InviteState = { error?: string; link?: string; email?: string } | undefined;
+export type InviteState = { error?: string; link?: string; email?: string; emailSent?: boolean; emailError?: string } | undefined;
 
 export async function inviteMember(slug: string, _: InviteState, formData: FormData): Promise<InviteState> {
   const { tenant, role, supabase } = await resolveTenant(slug);
@@ -15,9 +15,9 @@ export async function inviteMember(slug: string, _: InviteState, formData: FormD
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   try {
-    const link = await createInvitation(supabase, tenant.id, parsed.data);
+    const result = await createInvitation(supabase, tenant.id, tenant.name, parsed.data);
     revalidatePath(`/${slug}/equipe`);
-    return { link, email: parsed.data.email };
+    return { ...result, email: parsed.data.email };
   } catch (e) {
     return { error: (e as Error).message };
   }

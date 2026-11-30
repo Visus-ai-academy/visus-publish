@@ -50,8 +50,15 @@ test("admin convida, convidado cria conta e entra só no cliente certo", async (
   await page.getByPlaceholder("nome@clinica.com.br").fill(email);
   await page.getByLabel("Papel").selectOption("approver");
   await page.getByRole("button", { name: "Convidar" }).click();
+  await expect(page.getByText(`Convite enviado por e-mail para ${email}`)).toBeVisible();
   const link = await page.getByLabel("Link do convite").inputValue();
   expect(link).toMatch(/\/convite\//);
+  // o e-mail que chegou ao Resend leva o mesmo link, o cliente e o papel
+  const sent = (await (await fetch("http://127.0.0.1:54396/__sent")).json()) as { to: string[]; subject: string; text: string }[];
+  const mail = sent.find((m) => m.to[0] === email);
+  expect(mail?.subject).toBe("Convite para Clínica Aurora no Visus Publish");
+  expect(mail?.text).toContain(link);
+  expect(mail?.text).toContain("como Aprovador");
 
   const guest = await browser.newPage();
   await guest.goto(link);

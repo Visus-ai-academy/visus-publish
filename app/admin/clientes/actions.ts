@@ -6,7 +6,9 @@ import { createInvitation } from "@/lib/invitations/create";
 import { isPlatformAdmin, requireUser } from "@/lib/tenant";
 import { slugify, tenantSlugSchema } from "@/lib/tenant-core";
 
-export type CreateTenantState = { error?: string; link?: string; email?: string; name?: string } | undefined;
+export type CreateTenantState =
+  | { error?: string; link?: string; email?: string; name?: string; emailSent?: boolean; emailError?: string }
+  | undefined;
 
 const schema = z.object({
   name: z.string().trim().min(2, "Informe o nome do cliente.").max(80),
@@ -33,9 +35,9 @@ export async function createTenant(_: CreateTenantState, formData: FormData): Pr
   }
 
   try {
-    const link = await createInvitation(supabase, tenant.id, { email: parsed.data.adminEmail, role: "admin" });
+    const result = await createInvitation(supabase, tenant.id, parsed.data.name, { email: parsed.data.adminEmail, role: "admin" });
     revalidatePath("/admin/clientes");
-    return { link, email: parsed.data.adminEmail, name: parsed.data.name };
+    return { ...result, email: parsed.data.adminEmail, name: parsed.data.name };
   } catch (e) {
     return { error: (e as Error).message };
   }

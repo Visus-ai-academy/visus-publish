@@ -45,6 +45,13 @@ Apps antigos com "API com login do Instagram" continuam funcionando: deixe `META
 
 Veja `.env.example`. `OAUTH_STATE_SECRET` e `CRON_SECRET` são valores aleatórios com 32+ caracteres.
 
+### E-mail dos convites (Resend)
+
+Convites de pessoas (tela Equipe) e do administrador de um cliente novo (Admin → Clientes) saem por e-mail pelo Resend quando `RESEND_API_KEY` e `EMAIL_FROM` estão definidas. O link do convite usa `APP_URL`. O app sempre mostra o link também, para copiar se o e-mail não chegar. Se o envio falhar, a tela diz o motivo (chave recusada, domínio não verificado, remetente de teste) e o convite continua valendo.
+
+- Remetente de teste `onboarding@resend.dev`: só entrega no e-mail dono da conta do Resend. Serve para conferir.
+- Para enviar a qualquer pessoa, verifique um domínio em Resend → Domains (registros DNS) e use um endereço dele em `EMAIL_FROM`.
+
 ## 3. Rotinas
 
 As rotinas rodam no app em `POST /api/jobs/{rotina}` com `Authorization: Bearer $CRON_SECRET`:

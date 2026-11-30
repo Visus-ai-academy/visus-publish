@@ -4,7 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { pickProvider } from "./caption";
 import { healthFlags, mergeFlags } from "./health";
 import { captionOutputSchema, captionPrompt, composeCaption, type Brand } from "./prompts/caption";
-import { ASPECT, imagePrompt, themesOutputSchema, themesPrompt, toItems, type ThemeItem } from "./prompts/plan";
+import { ASPECT, chunk, imagePrompt, themesOutputSchema, themesPrompt, toItems, type ThemeItem } from "./prompts/plan";
 import { captionProvider, imageProvider, type ProvidersConfig } from "./providers";
 import { AiProviderError } from "./providers/types";
 import { charge, type Charge } from "./credits";
@@ -52,15 +52,25 @@ export async function suggestThemes(
   const provider = await pickProvider(db, tenantId, "caption");
   if (!provider) throw new PlanError(NO_KEY);
   const [brand, learnings] = await Promise.all([loadBrand(db, tenantId, account.id), themeLearnings(db, tenantId, account.id)]);
-  const prompt = themesPrompt({ ...input, username: account.username, brand, learnings });
   const request = { source: "themes", account_id: account.id, month: input.monthLabel, slots: input.slots.length };
   let credits: Charge | null = null;
   try {
     credits = await charge(db, tenantId, { provider: provider.id, task: "caption", model: provider.model });
-    const raw = await captionProvider(provider.id, opts.providers).generateCaption({ apiKey: provider.key, model: provider.model, system: prompt.system, user: prompt.user, images: [] });
-    const parsed = themesOutputSchema.safeParse(raw);
-    if (!parsed.success) throw new AiProviderError("A IA respondeu num formato inesperado. Tente de novo.");
-    const items = toItems(parsed.data, input.slots);
+    // Em lotes: uma resposta com 60+ temas pode vir cortada ou malformada. Cada lote
+    // recebe os temas dos lotes anteriores para não repetir assunto.
+    const items: ThemeItem[] = [];
+    for (const batch of chunk(input.slots)) {
+      const existing = [...items.map((i) => i.theme).reverse(), ...input.existing];
+      const prompt = themesPrompt({ ...input, slots: batch, existing, username: account.username, brand, learnings });
+      const raw = await captionProvider(provider.id, opts.providers).generateCaption({ apiKey: provider.key, model: provider.model, system: prompt.system, user: prompt.user, images: [] });
+      const parsed = themesOutputSchema.safeParse(raw);
+      if (!parsed.success) {
+        console.error("suggestThemes: resposta fora do formato", parsed.error.issues.slice(0, 3));
+        throw new AiProviderError("A IA respondeu num formato inesperado. Tente de novo.");
+      }
+      const seen = new Set(items.map((i) => i.theme.toLowerCase()));
+      items.push(...toItems(parsed.data, batch).filter((i) => !seen.has(i.theme.toLowerCase())));
+    }
     if (!items.length) throw new AiProviderError("A IA não sugeriu temas válidos para este mês. Tente de novo.");
     await logJob(db, { tenant_id: tenantId, task: "caption", provider: provider.id, model: provider.model, status: "succeeded", credits: credits.amount || null, request, result: { items } });
     return items;

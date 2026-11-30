@@ -9,7 +9,7 @@ import { can } from "@/lib/auth/permissions";
 import { resolveTenant } from "@/lib/tenant";
 import { monthRange, shiftMonth, tomorrowIn, utcToZoned, zonedToUtc } from "@/lib/time";
 import { loadCadence } from "@/lib/plan/load";
-import { monthSlots, takenKeys, weeklySummary } from "@/lib/plan/cadence";
+import { monthSlots, takenKeys, weekOptions, weeklySummary } from "@/lib/plan/cadence";
 import { DELETABLE_STATUSES } from "@/lib/posts/transitions";
 import { FormatTag } from "@/components/ui/format-tag";
 import { AddItemForm, GenerateAll, RowActions, SuggestForm } from "./plan-forms";
@@ -116,6 +116,7 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
                   accountId={account.id}
                   month={month}
                   monthName={monthName}
+                  weeks={weekOptions(freeSlots, month)}
                   cadence={{ summary: weeklySummary(cadence.slots), saved: cadence.saved, free: freeSlots.length, href: `${base}/cadencia?conta=${account.id}&mes=${month}` }}
                 />
               </div>

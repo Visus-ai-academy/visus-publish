@@ -26,9 +26,11 @@ export function toSlots(out: z.infer<typeof cadenceOutputSchema>): Slot[] {
   for (const v of out.vagas) {
     const weekday = DAY[v.dia.slice(0, 3) as keyof typeof DAY];
     const time = v.horario.padStart(5, "0");
-    if (weekday === undefined || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || seen.has(`${weekday} ${time}`)) continue;
-    seen.add(`${weekday} ${time}`);
-    slots.push({ weekday, time, format: FORMAT_WORD[v.formato] });
+    const format = FORMAT_WORD[v.formato];
+    const key = `${weekday} ${time} ${format}`;
+    if (weekday === undefined || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || seen.has(key)) continue;
+    seen.add(key);
+    slots.push({ weekday, time, format });
   }
   return sortSlots(slots);
 }

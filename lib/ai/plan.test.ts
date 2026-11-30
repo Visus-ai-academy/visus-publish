@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imagePrompt, themesOutputSchema, themesPrompt, toItems } from "./prompts/plan";
+import { chunk, imagePrompt, themesOutputSchema, themesPrompt, toItems } from "./prompts/plan";
 import { captionPrompt } from "./prompts/caption";
 import { cadenceOutputSchema, toSlots } from "./prompts/cadence";
 import { monthSlots } from "@/lib/plan/cadence";
@@ -115,7 +115,7 @@ describe("cadência", () => {
       { weekday: 1, time: "18:00", format: "image" as const },
       { weekday: 5, time: "12:00", format: "carousel" as const },
     ];
-    const v = monthSlots("2026-12", c, 5, new Set(["2026-12-07 18:00"]));
+    const v = monthSlots("2026-12", c, 5, new Set(["2026-12-07 image"]));
     expect(v.map((x) => `${x.date} ${x.time} ${x.format}`)).toEqual([
       "2026-12-11 12:00 carousel",
       "2026-12-14 18:00 image",
@@ -131,7 +131,8 @@ describe("cadência", () => {
       vagas: [
         { dia: "Sex", horario: "9:00", formato: "reels" },
         { dia: "seg", horario: "18:00", formato: "foto" },
-        { dia: "seg", horario: "18:00", formato: "carrossel" },
+        { dia: "seg", horario: "18:00", formato: "foto" },
+        { dia: "seg", horario: "18:00", formato: "stories" },
         { dia: "dom", horario: "10:00", formato: "stories" },
         { dia: "xyz", horario: "10:00", formato: "foto" },
         { dia: "ter", horario: "26:00", formato: "foto" },
@@ -140,6 +141,7 @@ describe("cadência", () => {
     });
     expect(toSlots(out)).toEqual([
       { weekday: 1, time: "18:00", format: "image" },
+      { weekday: 1, time: "18:00", format: "story" },
       { weekday: 5, time: "09:00", format: "reels" },
       { weekday: 0, time: "10:00", format: "story" },
     ]);
@@ -162,15 +164,54 @@ describe("slots de post em vários dias", () => {
   });
 });
 
-import { takenKeys } from "@/lib/plan/cadence";
+import { cadenceSchema, takenKeys } from "@/lib/plan/cadence";
 
 describe("vagas ocupadas", () => {
   it("dia com post do mesmo formato não recebe outro, mesmo em outro horário", () => {
     // Post de foto já existe na segunda 7/12 às 18:00 (21:00 UTC). A cadência mudou para 12:00.
     const taken = takenKeys([{ scheduled_at: "2026-12-07T21:00:00Z", format: "image" }], "America/Sao_Paulo");
-    expect(taken.has("2026-12-07 18:00")).toBe(true);
+    expect(taken.has("2026-12-07 image")).toBe(true);
     const v = monthSlots("2026-12", [{ weekday: 1, time: "12:00", format: "image" }, { weekday: 1, time: "09:00", format: "story" }], 7, taken);
     expect(v.filter((x) => x.date === "2026-12-07").map((x) => x.format)).toEqual(["story"]);
     expect(v.some((x) => x.date === "2026-12-14" && x.format === "image")).toBe(true);
+  });
+});
+
+describe("formatos diferentes no mesmo horário", () => {
+  it("aceita foto e stories às 18:00 no mesmo dia, mas não dois do mesmo formato", () => {
+    const foto = [1, 3, 5, 0].map((weekday) => ({ weekday, time: "18:00", format: "image" as const }));
+    const stories = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, time: "18:00", format: "story" as const }));
+    expect(cadenceSchema.safeParse([...foto, ...stories]).success).toBe(true);
+    const dup = cadenceSchema.safeParse([...foto, { weekday: 1, time: "18:00", format: "image" }]);
+    expect(dup.success).toBe(false);
+  });
+
+  it("post de foto já marcado não bloqueia o stories no mesmo horário", () => {
+    const taken = takenKeys([{ scheduled_at: "2026-12-07T21:00:00Z", format: "image" }], "America/Sao_Paulo");
+    const v = monthSlots("2026-12", [{ weekday: 1, time: "18:00", format: "image" }, { weekday: 1, time: "18:00", format: "story" }], 7, taken);
+    expect(v.filter((x) => x.date === "2026-12-07").map((x) => x.format)).toEqual(["story"]);
+    expect(v.filter((x) => x.date === "2026-12-14").map((x) => x.format).sort()).toEqual(["image", "story"]);
+  });
+});
+
+describe("mês cheio de vagas", () => {
+  it("aceita resposta com mais de 60 temas e divide as vagas em lotes de 20", () => {
+    const slots = Array.from({ length: 62 }, (_, n) => ({ date: "2026-12-01", day: 1, time: "18:00", format: "story" as const, n }));
+    expect(chunk(slots).map((b) => b.length)).toEqual([20, 20, 20, 2]);
+    const out = themesOutputSchema.safeParse({ temas: slots.map((_, n) => ({ vaga: n + 1, tema: `Tema número ${n + 1}` })) });
+    expect(out.success).toBe(true);
+  });
+});
+
+import { weekOptions, weekStart } from "@/lib/plan/cadence";
+
+describe("sugerir por semana", () => {
+  it("agrupa as vagas livres de segunda a domingo, só com os dias do mês", () => {
+    expect(weekStart("2026-12-06")).toBe("2026-11-30");
+    expect(weekStart("2026-12-07")).toBe("2026-12-07");
+    const c = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, time: "18:00", format: "story" as const }));
+    const w = weekOptions(monthSlots("2026-12", c, 1, new Set()), "2026-12");
+    expect(w.map((x) => `${x.label} ${x.free}`)).toEqual(["1 a 6 de dez 6", "7 a 13 de dez 7", "14 a 20 de dez 7", "21 a 27 de dez 7", "28 a 31 de dez 4"]);
+    expect(w[0].start).toBe("2026-11-30");
   });
 });

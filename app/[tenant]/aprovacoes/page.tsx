@@ -43,10 +43,10 @@ export default async function ApprovalsPage({ params }: PageProps<"/[tenant]/apr
                 <div className="flex flex-col gap-2">
                   {media.slice(0, 1).map((m) =>
                     m.kind === "video" ? (
-                      <video key={m.storage_path} src={urlOf.get(m.storage_path) ?? undefined} controls className="aspect-[4/5] w-full rounded-md bg-muted object-cover" />
+                      <video key={m.storage_path} src={urlOf.get(m.storage_path) ?? undefined} controls preload="metadata" className="aspect-[4/5] w-full rounded-md bg-muted object-cover" />
                     ) : (
                       // eslint-disable-next-line @next/next/no-img-element -- URL assinada e temporária
-                      <img key={m.storage_path} src={urlOf.get(m.storage_path) ?? ""} alt={`Criativo: ${p.theme}`} className="aspect-[4/5] w-full rounded-md bg-muted object-cover" />
+                      <img key={m.storage_path} loading="lazy" decoding="async" src={urlOf.get(m.storage_path) ?? ""} alt={`Criativo: ${p.theme}`} className="aspect-[4/5] w-full rounded-md bg-muted object-cover" />
                     ),
                   )}
                   {media.length > 1 ? <p className="text-[13px] text-text-2 tabular-nums">+{media.length - 1} arquivos</p> : null}

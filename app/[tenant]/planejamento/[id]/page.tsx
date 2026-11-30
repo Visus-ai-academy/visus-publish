@@ -80,11 +80,13 @@ export default async function PlanItemPage({ params }: PageProps<"/[tenant]/plan
               <div className="grid grid-cols-2 gap-2">
                 {media.map((m, i) =>
                   m.kind === "video" ? (
-                    <video key={m.storage_path} src={urlOf.get(m.storage_path) ?? undefined} controls className="col-span-2 aspect-[9/16] w-full rounded-md bg-muted object-cover" />
+                    <video key={m.storage_path} src={urlOf.get(m.storage_path) ?? undefined} controls preload="metadata" className="col-span-2 aspect-[9/16] w-full rounded-md bg-muted object-cover" />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element -- URL assinada e temporária
                     <img
                       key={m.storage_path}
+                      loading="lazy"
+                      decoding="async"
                       src={urlOf.get(m.storage_path) ?? ""}
                       alt={`${post.theme}, arte ${i + 1}`}
                       className={`${media.length === 1 ? "col-span-2" : ""} w-full rounded-md bg-muted object-cover`}

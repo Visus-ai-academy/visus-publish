@@ -5,7 +5,8 @@ import { pickProvider } from "./caption";
 import { healthFlags, mergeFlags } from "./health";
 import { captionOutputSchema, captionPrompt, composeCaption } from "./prompts/caption";
 import { BRAND_COLUMNS, type Brand } from "./prompts/brand";
-import { ASPECT, chunk, imagePrompt, themesOutputSchema, themesPrompt, toItems, type ThemeItem } from "./prompts/plan";
+import { ASPECT, chunk, imagePrompt, techText, themesOutputSchema, themesPrompt, toItems, type ThemeItem } from "./prompts/plan";
+import { isTechBusiness, pickVisual, type Visual } from "./prompts/visual";
 import { captionProvider, imageProvider, type ProvidersConfig } from "./providers";
 import { AiProviderError } from "./providers/types";
 import { charge, type Charge } from "./credits";
@@ -38,6 +39,22 @@ async function loadBrand(db: Db, tenantId: string, accountId: string): Promise<B
 
 async function logJob(db: Db, row: Database["public"]["Tables"]["generation_jobs"]["Insert"]) {
   await db.from("generation_jobs").insert({ ...row, finished_at: new Date().toISOString() });
+}
+
+/** Direções de arte das últimas artes do cliente (mais recentes primeiro), para a próxima não repetir. */
+async function recentVisuals(db: Db, tenantId: string): Promise<{ direction?: string | null; person?: string | null }[]> {
+  const { data } = await db
+    .from("generation_jobs")
+    .select("request")
+    .eq("tenant_id", tenantId)
+    .eq("task", "image")
+    .eq("status", "succeeded")
+    .order("created_at", { ascending: false })
+    .limit(8);
+  return (data ?? []).flatMap((j) => {
+    const v = j.request && typeof j.request === "object" && !Array.isArray(j.request) ? j.request.visual : null;
+    return v && typeof v === "object" && !Array.isArray(v) ? [{ direction: typeof v.direction === "string" ? v.direction : null, person: typeof v.person === "string" ? v.person : null }] : [];
+  });
 }
 
 /** Dá um tema para cada vaga da cadência no mês. `db` é service_role e toda query filtra tenant_id. */
@@ -183,12 +200,14 @@ export async function generatePost(db: Db, tenantId: string, postId: string, opt
 
     // 2. Arte(s)
     const prompts: string[] = [];
+    let visual: Visual | null = null;
     if (imageAi) {
+      visual = pickVisual(`${postId}:${Date.now()}`, await recentVisuals(db, tenantId), { tech: isTechBusiness(techText(brand)) });
       if (format === "carousel") {
         const use = slides.length >= 2 ? slides.slice(0, 6) : [{ titulo: post.theme, texto: "" }, { titulo: "Saiba mais", texto: "" }];
-        use.forEach((sl, i) => prompts.push(imagePrompt({ theme: post.theme, title: sl.titulo, body: sl.texto, format, brand, hint, slide: { n: i + 1, total: use.length } })));
+        use.forEach((sl, i) => prompts.push(imagePrompt({ theme: post.theme, title: sl.titulo, body: sl.texto, format, brand, hint, visual: visual!, slide: { n: i + 1, total: use.length } })));
       } else {
-        prompts.push(imagePrompt({ theme: post.theme, title: post.theme, format, brand, hint }));
+        prompts.push(imagePrompt({ theme: post.theme, title: post.theme, format, brand, hint, visual: visual! }));
       }
     }
     // A legenda fica salva mesmo se a arte falhar (gerar de novo sobrescreve)
@@ -229,7 +248,7 @@ export async function generatePost(db: Db, tenantId: string, postId: string, opt
         await credits.refund();
         throw prefix(e);
       }
-      await logJob(db, { tenant_id: tenantId, post_id: postId, task: "image", provider: imageAi.id, model: imageAi.model, status: "succeeded", credits: credits.amount || null, request: { images: prompts.length, hint: hint ?? null } });
+      await logJob(db, { tenant_id: tenantId, post_id: postId, task: "image", provider: imageAi.id, model: imageAi.model, status: "succeeded", credits: credits.amount || null, request: { images: prompts.length, hint: hint ?? null, visual: visual ? { direction: visual.direction.id, person: visual.person } : null } });
     }
 
     // 4. Troca a mídia antiga (gerar de novo) pela nova

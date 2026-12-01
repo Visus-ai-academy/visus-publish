@@ -13,7 +13,7 @@ import { parseThemeList } from "@/lib/ai/prompts/plan";
 import { addPlanItem, generateItem, suggestPlan } from "./actions";
 import { DeletePostButton } from "../delete-post-button";
 
-export function AddItemForm({ slug, accountId, defaultDate }: { slug: string; accountId: string; defaultDate: string }) {
+export function AddItemForm({ slug, accountId, defaultDate, placeholder }: { slug: string; accountId: string; defaultDate: string; placeholder: string }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [theme, setTheme] = useState("");
@@ -49,7 +49,7 @@ export function AddItemForm({ slug, accountId, defaultDate }: { slug: string; ac
         </Field>
       </div>
       <Field label="Tema" htmlFor="p-theme">
-        <Input id="p-theme" required maxLength={120} value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="Ex.: como reduzir faltas em consultas" />
+        <Input id="p-theme" required maxLength={120} value={theme} onChange={(e) => setTheme(e.target.value)} placeholder={placeholder} />
       </Field>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       <Button type="submit" disabled={pending} className="self-start">
@@ -66,6 +66,7 @@ export function SuggestForm({
   monthName,
   weeks,
   cadence,
+  placeholders,
 }: {
   slug: string;
   accountId: string;
@@ -73,6 +74,7 @@ export function SuggestForm({
   monthName: string;
   weeks: WeekOption[];
   cadence: { summary: string; saved: boolean; free: number; href: string };
+  placeholders: { list: string; hint: string };
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -161,7 +163,7 @@ export function SuggestForm({
           onChange={(e) => setThemes(e.target.value)}
           maxLength={12000}
           rows={4}
-          placeholder={"Um tema por linha. Ex.:\nLançamento do Vector: o que muda na rotina da equipe\nBastidor: como montamos o Pulse"}
+          placeholder={placeholders.list}
           className="rounded-md border border-border-strong px-3 py-2 text-[14px] placeholder:text-muted-fg"
         />
         <p className="text-[13px] text-muted-fg tabular-nums">
@@ -178,7 +180,7 @@ export function SuggestForm({
       </div>
       {!ownCount || (fill && ownCount < free) ? (
         <Field label="Assunto para a IA (opcional)" htmlFor="s-hint">
-          <Input id="s-hint" name="hint" maxLength={300} placeholder="Ex.: lançamento do Vector e do Pulse, campanha de fim de ano" className="w-full" />
+          <Input id="s-hint" name="hint" maxLength={300} placeholder={placeholders.hint} className="w-full" />
         </Field>
       ) : null}
       <p className="text-[13px] text-muted-fg">

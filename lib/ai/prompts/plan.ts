@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Format } from "@/lib/posts/upload";
 import { WEEKDAY_SHORT, type MonthSlot } from "@/lib/plan/cadence";
-import type { Brand } from "./caption";
+import { businessLines, STAY_IN_NICHE, visualLines, type Brand } from "./brand";
 
 export const FORMAT_WORD = { foto: "image", carrossel: "carousel", reels: "reels", stories: "story" } as const satisfies Record<string, Format>;
 
@@ -95,11 +95,13 @@ export function themesPrompt(i: ThemesPromptInput): { system: string; user: stri
   const system = [
     "Você é o social media da própria marca, não um robô de conteúdo. Escreve em português do Brasil, do jeito que gente de verdade fala no Instagram.",
     `Monte um calendário editorial: dê um tema para cada uma das ${i.slots.length} vagas abaixo, já com dia, horário e formato definidos.`,
+    STAY_IN_NICHE,
     "Cada tema nasce de uma situação concreta do dia a dia do público: uma dúvida que ele faz, um erro que comete, uma cena que reconhece, uma opinião da marca, um bastidor real. Nada genérico que serviria para qualquer empresa.",
     "Varie o tipo (dica prática, bastidor, opinião, pergunta frequente, caso do dia a dia, prova de autoridade) e a forma de escrever: pergunta, frase de efeito, afirmação direta, fala do cliente entre aspas.",
     `Evite clichês de IA: ${THEME_CLICHES.join("; ")}.`,
     "Combine o tema com o formato: Stories pede algo rápido e próximo (enquete, bastidor, pergunta); Reels, algo que se mostra em movimento; carrossel, um passo a passo ou lista; foto, uma ideia só.",
     "tema: título curto e específico, até 80 caracteres, sem hashtag nem emoji. Não repita temas nem a mesma estrutura de frase em sequência.",
+    "Use o perfil do negócio: fale dos produtos e serviços dele, responda às dúvidas e dores dos clientes dele e use o vocabulário do ramo.",
     "Se houver orientação de quem planeja, ela manda: todos os temas precisam tratar do que ela pede. Nomes próprios na orientação (produtos, serviços, marcas, campanhas) são da conta: use-os como estão, sem traduzir nem interpretar o significado das palavras.",
     'Responda só com JSON: {"temas": [{"vaga": number, "tema": string}]}, uma entrada por vaga.',
     b.is_healthcare ? "Perfil de saúde: siga a publicidade médica do CFM/CRO (sem promessa de resultado, antes e depois, preço ou superlativo)." : "",
@@ -109,10 +111,7 @@ export function themesPrompt(i: ThemesPromptInput): { system: string; user: stri
   const vagas = i.slots.map((s, n) => `${n + 1}. ${WEEKDAY_SHORT[new Date(`${s.date}T12:00:00Z`).getUTCDay()]} ${s.day}, ${s.time}, ${WORD[s.format]}`);
   const user = [
     `Mês: ${i.monthLabel}. Conta: @${i.username}.`,
-    i.niche ? `Nicho: ${i.niche}` : "",
-    b.tone ? `Tom de voz: ${b.tone}` : "",
-    b.audience ? `Público: ${b.audience}` : "",
-    b.forbidden_topics ? `Não fale de: ${b.forbidden_topics}` : "",
+    ...businessLines(b, { niche: i.niche }),
     i.existing.length ? `Já planejados (não repita): ${i.existing.slice(0, 80).join("; ")}` : "",
     i.learnings?.length ? `A análise do desempenho da conta mostrou que funciona melhor (priorize): ${i.learnings.join("; ")}` : "",
     i.hint ? `Orientação obrigatória de quem planeja: ${i.hint}` : "",
@@ -153,6 +152,7 @@ export function imagePrompt(i: {
       : `Escreva na arte, em português do Brasil, com ortografia correta e letras legíveis: "${i.title}"${i.body ? ` e, menor, "${i.body}"` : ""}. Tipografia de revista: uma fonte sem serifa limpa, no máximo dois tamanhos, alinhada à esquerda, direto sobre a área mais calma da foto ou numa faixa de cor sólida. Sem balões, selos, setas, contornos ou sombras no texto.`,
     b.colors?.length ? `Cores da marca, como detalhe (faixa do texto, objeto da cena), sem tingir a foto toda: ${b.colors.join(", ")}.` : "",
     b.fonts?.length ? `Tipografia parecida com: ${b.fonts.join(", ")}.` : "",
+    ...visualLines(b),
     "Boa margem nas bordas, sem logotipos de terceiros, sem marca d'água.",
     b.is_healthcare ? "Não mostre antes e depois, resultados de procedimentos nem pessoas em sofrimento." : "",
     i.hint ? `Pedido de ajuste de quem está postando (siga, sem quebrar as regras acima): ${i.hint}` : "",
@@ -172,6 +172,7 @@ export function videoPrompt(i: { theme: string; brand?: Brand | null; hint?: str
     "Sem cara de IA: nada de hologramas, telas brilhando, robôs, neon, partículas mágicas ou pele de plástico.",
     "Sem texto escrito na tela, sem logotipos de terceiros, sem marca d'água.",
     b.colors?.length ? `Use as cores da marca no cenário quando fizer sentido: ${b.colors.join(", ")}.` : "",
+    ...visualLines(b),
     b.tone ? `Clima do vídeo de acordo com o tom: ${b.tone}.` : "",
     b.is_healthcare ? "Não mostre antes e depois, procedimentos, sangue, resultados prometidos nem pessoas em sofrimento." : "",
     i.hint ? `Pedido de ajuste de quem está postando (siga, sem quebrar as regras acima): ${i.hint}` : "",

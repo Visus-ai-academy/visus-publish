@@ -68,6 +68,8 @@ export type AnalysisInput = {
   username: string;
   days: number;
   isHealthcare: boolean;
+  /** Ramo do perfil do negócio: os ângulos sugeridos ficam dentro dele. */
+  segment?: string | null;
   /** Agregados já calculados pelo app (nada de dado bruto de terceiros). */
   data: Record<string, unknown>;
 };
@@ -93,6 +95,6 @@ export function analysisPrompt(i: AnalysisInput): { system: string; user: string
   ]
     .filter(Boolean)
     .join("\n");
-  const user = [`Conta: @${i.username}. Período: últimos ${i.days} dias.`, `Dados:\n${JSON.stringify(i.data)}`].join("\n");
+  const user = [`Conta: @${i.username}. Período: últimos ${i.days} dias.`, i.segment ? `Ramo do negócio: ${i.segment.slice(0, 200)}` : "", `Dados:\n${JSON.stringify(i.data)}`].filter(Boolean).join("\n");
   return { system, user };
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { sortSlots, type Slot } from "@/lib/plan/cadence";
-import type { Brand } from "./caption";
+import { businessLines, type Brand } from "./brand";
 import { FORMAT_WORD } from "./plan";
 
 const DAY = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6, "sáb": 6 } as const;
@@ -36,7 +36,7 @@ export function toSlots(out: z.infer<typeof cadenceOutputSchema>): Slot[] {
 }
 
 export function cadencePrompt(i: { username: string; niche: string; brand?: Brand | null; hint?: string }): { system: string; user: string } {
-  const b = i.brand ?? {};
+  const b = i.brand;
   const system = [
     "Você é estrategista de conteúdo para Instagram e escreve em português do Brasil.",
     "Proponha uma cadência semanal de publicação realista para o nicho informado: quais dias, em que horários e em qual formato (foto, carrossel, reels, stories).",
@@ -48,8 +48,7 @@ export function cadencePrompt(i: { username: string; niche: string; brand?: Bran
   const user = [
     `Conta: @${i.username}.`,
     `Nicho: ${i.niche}`,
-    b.audience ? `Público: ${b.audience}` : "",
-    b.tone ? `Tom de voz: ${b.tone}` : "",
+    ...businessLines(b).filter((l) => !l.startsWith("Ramo e segmento:")),
     i.hint ? `Orientação: ${i.hint}` : "",
   ]
     .filter(Boolean)

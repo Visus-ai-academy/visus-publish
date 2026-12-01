@@ -108,7 +108,7 @@ interface VideoProvider  { generateVideo(input: VideoInput): Promise<AsyncJob> }
 | Vídeo (Reels) | Higgsfield, Google Veo | jobs longos: polling ou webhook |
 
 - Nomes de modelo ficam em `ai_models` (config), nunca hardcoded.
-- **Brief da marca por conta** (`brand_profiles`): tom de voz, público, temas proibidos, hashtags fixas, cores, fontes, logo, exemplos de posts aprovados. Vai em todo prompt.
+- **Perfil do negócio por conta** (`brand_profiles`, tela Configurações → Perfil do negócio): ramo e segmento, o que a empresa faz, produtos e serviços, clientes, dúvidas e dores dos clientes, tom de voz, chamada para ação, temas proibidos, hashtags fixas, estilo das artes, o que evitar nas artes, cores, fontes, logo e saúde. Vai em todo prompt (temas, cadência, legenda, arte, vídeo e análise) por `lib/ai/prompts/brand.ts`; a IA não sai do ramo do cliente.
 - Prompt de legenda recebe: tema, formato, brief, CTA desejado, limite de 2.200 caracteres e 30 hashtags.
 - Prompt de imagem recebe: tema + brief visual + proporção do formato (1:1 ou 4:5 feed, 9:16 Reels/Stories) + texto curto a sobrepor (título do post).
 - Carrossel: a IA gera o roteiro dos slides (JSON) → cada slide vira uma imagem.

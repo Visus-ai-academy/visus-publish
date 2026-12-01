@@ -349,6 +349,9 @@ export type Database = {
       brand_profiles: {
         Row: {
           audience: string | null;
+          audience_pains: string | null;
+          business_description: string | null;
+          call_to_action: string | null;
           colors: string[];
           default_hashtags: string[];
           fonts: string[];
@@ -356,13 +359,21 @@ export type Database = {
           ig_account_id: string;
           is_healthcare: boolean;
           logo_path: string | null;
+          products: string | null;
+          segment: string | null;
           tenant_id: string;
           tone: string | null;
           updated_at: string;
+          updated_by: string | null;
+          visual_avoid: string | null;
+          visual_style: string | null;
         };
         ComputedFields: never;
         Insert: {
           audience?: string | null;
+          audience_pains?: string | null;
+          business_description?: string | null;
+          call_to_action?: string | null;
           colors?: string[];
           default_hashtags?: string[];
           fonts?: string[];
@@ -370,12 +381,20 @@ export type Database = {
           ig_account_id: string;
           is_healthcare?: boolean;
           logo_path?: string | null;
+          products?: string | null;
+          segment?: string | null;
           tenant_id: string;
           tone?: string | null;
           updated_at?: string;
+          updated_by?: string | null;
+          visual_avoid?: string | null;
+          visual_style?: string | null;
         };
         Update: {
           audience?: string | null;
+          audience_pains?: string | null;
+          business_description?: string | null;
+          call_to_action?: string | null;
           colors?: string[];
           default_hashtags?: string[];
           fonts?: string[];
@@ -383,9 +402,14 @@ export type Database = {
           ig_account_id?: string;
           is_healthcare?: boolean;
           logo_path?: string | null;
+          products?: string | null;
+          segment?: string | null;
           tenant_id?: string;
           tone?: string | null;
           updated_at?: string;
+          updated_by?: string | null;
+          visual_avoid?: string | null;
+          visual_style?: string | null;
         };
         Relationships: [
           {

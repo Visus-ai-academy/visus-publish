@@ -25,7 +25,10 @@ export default async function CadencePage({ params, searchParams }: PageProps<"/
       </>
     );
   }
-  const cadence = await loadCadence(supabase, tenant.id, account.id);
+  const [cadence, { data: brand }] = await Promise.all([
+    loadCadence(supabase, tenant.id, account.id),
+    supabase.from("brand_profiles").select("segment").eq("tenant_id", tenant.id).eq("ig_account_id", account.id).maybeSingle(),
+  ]);
 
   return (
     <>
@@ -51,7 +54,7 @@ export default async function CadencePage({ params, searchParams }: PageProps<"/
           accountId={account.id}
           username={account.username}
           initial={cadence.slots}
-          initialNiche={cadence.niche}
+          initialNiche={cadence.niche || brand?.segment || ""}
           saved={cadence.saved}
           canEdit={can(role, "edit_content")}
           back={back}

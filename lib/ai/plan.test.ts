@@ -28,7 +28,7 @@ describe("temas do mês", () => {
     const p = themesPrompt({ monthLabel: "dezembro de 2026", username: "c", existing: ["Tema velho"], slots: slots.slice(0, 2), niche: "Odontologia", brand: { is_healthcare: true } });
     expect(p.user).toContain("1. qua 2, 12:00, reels");
     expect(p.user).toContain("2. seg 7, 18:00, foto");
-    expect(p.user).toContain("Nicho: Odontologia");
+    expect(p.user).toContain("Ramo e segmento: Odontologia");
     expect(p.system).toContain("CFM");
     expect(p.user).toContain("Tema velho");
   });

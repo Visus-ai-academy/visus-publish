@@ -98,7 +98,7 @@ export async function runAnalysis(db: Db, tenantId: string, accountId: string, o
   const [{ data: account }, { data: tenant }, { data: brand }] = await Promise.all([
     db.from("ig_accounts").select("id, username").eq("tenant_id", tenantId).eq("id", accountId).maybeSingle(),
     db.from("tenants").select("timezone").eq("id", tenantId).maybeSingle(),
-    db.from("brand_profiles").select("is_healthcare").eq("tenant_id", tenantId).eq("ig_account_id", accountId).maybeSingle(),
+    db.from("brand_profiles").select("is_healthcare, segment").eq("tenant_id", tenantId).eq("ig_account_id", accountId).maybeSingle(),
   ]);
   if (!account || !tenant) throw new AnalysisError("Conta não encontrada.");
   const from = new Date(now.getTime() - ANALYSIS_DAYS * DAY);
@@ -116,7 +116,7 @@ export async function runAnalysis(db: Db, tenantId: string, accountId: string, o
 
   const provider = await pickProvider(db, tenantId, "caption");
   if (!provider) throw new AnalysisError("A IA ainda não foi configurada. Um administrador precisa cadastrar a chave de IA.");
-  const prompt = analysisPrompt({ username: account.username, days: ANALYSIS_DAYS, isHealthcare: !!brand?.is_healthcare, data: analysisData(rows, aud, upcoming, tenant.timezone) });
+  const prompt = analysisPrompt({ username: account.username, days: ANALYSIS_DAYS, isHealthcare: !!brand?.is_healthcare, segment: brand?.segment, data: analysisData(rows, aud, upcoming, tenant.timezone) });
   const request = { source: "analysis", account_id: accountId, posts: rows.length };
   let credits: Charge | null = null;
   try {

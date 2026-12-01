@@ -24,7 +24,10 @@ export async function proxy(request: NextRequest) {
   );
 
   // Renova a sessão. Não colocar código entre a criação do cliente e esta chamada.
-  const { data } = await supabase.auth.getUser();
+  // getClaims confere a assinatura do JWT com a chave pública (ES256, guardada em cache),
+  // sem ir ao servidor do Supabase a cada clique; só renova o token quando ele expira.
+  const { data: claims } = await supabase.auth.getClaims();
+  const data = { user: claims?.claims.sub ? { id: claims.claims.sub } : null };
   const path = request.nextUrl.pathname;
 
   if (!data.user && !PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) {

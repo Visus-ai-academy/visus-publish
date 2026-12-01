@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { PageHeader } from "@/components/shell/app-shell";
 import { SCREENS } from "@/components/shell/nav";
 import { EmptyState, ErrorNote } from "@/components/ui/states";
@@ -50,18 +51,6 @@ export default async function AccountsPage({ params, searchParams }: PageProps<"
   ]);
   const metaReady = getMetaConfig() !== null;
   const metaProblems = metaReady ? [] : metaConfigProblems();
-
-  // Marcas do Metricool só para a equipe da Visus, que vincula as contas
-  let brands: MetricoolBrand[] = [];
-  let brandsError: string | null = null;
-  if (platformAdmin && mcConn) {
-    try {
-      const auth = await loadMetricoolAuth(createAdminClient(), tenant.id);
-      if (auth) brands = await listBrandsWith(metricoolEnv(), auth);
-    } catch (e) {
-      brandsError = (e as Error).message;
-    }
-  }
 
   const connectHref = `/api/meta/oauth/start?tenant=${tenant.slug}`;
   const errorKey = typeof sp.erro === "string" ? sp.erro : undefined;
@@ -131,13 +120,10 @@ export default async function AccountsPage({ params, searchParams }: PageProps<"
                   </div>
                 </details>
                 {mcConn ? (
-                  brandsError ? (
-                    <ErrorNote>{brandsError}</ErrorNote>
-                  ) : brands.length ? (
-                    <LinkBrandForm slug={tenant.slug} brands={brands} />
-                  ) : (
-                    <p className="text-text-2">Nenhuma marca encontrada neste Metricool.</p>
-                  )
+                  // O Metricool demora a responder: a tela abre na hora e as marcas chegam depois
+                  <Suspense fallback={<p className="text-text-2" aria-busy="true">Carregando marcas do Metricool…</p>}>
+                    <MetricoolBrands tenantId={tenant.id} slug={tenant.slug} />
+                  </Suspense>
                 ) : null}
               </>
             ) : null}
@@ -264,4 +250,16 @@ export default async function AccountsPage({ params, searchParams }: PageProps<"
       </div>
     </>
   );
+}
+
+/** Marcas do Metricool, só para a equipe da Visus, que vincula as contas. */
+async function MetricoolBrands({ tenantId, slug }: { tenantId: string; slug: string }) {
+  let brands: MetricoolBrand[] = [];
+  try {
+    const auth = await loadMetricoolAuth(createAdminClient(), tenantId);
+    if (auth) brands = await listBrandsWith(metricoolEnv(), auth);
+  } catch (e) {
+    return <ErrorNote>{(e as Error).message}</ErrorNote>;
+  }
+  return brands.length ? <LinkBrandForm slug={slug} brands={brands} /> : <p className="text-text-2">Nenhuma marca encontrada neste Metricool.</p>;
 }

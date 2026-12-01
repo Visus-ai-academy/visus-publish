@@ -6,10 +6,18 @@ import { createClient } from "@/lib/supabase/server";
 import type { Role } from "@/lib/auth/permissions";
 import { TENANT_COOKIE, pickDefaultTenant, tenantSlugSchema, type TenantSummary } from "@/lib/tenant-core";
 
+export type SessionUser = { id: string; email: string | undefined };
+
+/**
+ * Sessão do request. `getClaims` valida o JWT localmente (chave pública em cache),
+ * evitando uma ida ao servidor de Auth em cada tela.
+ */
 export const getSession = cache(async () => {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  return { supabase, user: data.user };
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  const user: SessionUser | null = claims?.sub ? { id: claims.sub, email: typeof claims.email === "string" ? claims.email : undefined } : null;
+  return { supabase, user };
 });
 
 export async function requireUser() {
@@ -45,21 +53,21 @@ export const resolveTenant = cache(async (slug: string) => {
   if (!tenantSlugSchema.safeParse(slug).success) notFound();
   const { supabase, user } = await requireUser();
 
-  const { data: tenant } = await supabase
-    .from("tenants")
-    .select("id, slug, name, plan, timezone")
-    .eq("slug", slug)
-    .maybeSingle();
-  if (!tenant) notFound();
+  // Cliente e papel numa consulta só; a checagem de admin da plataforma corre em paralelo
+  // (o menu lateral também usa, e o cache do request reaproveita o resultado).
+  const [{ data: row }, platformAdmin] = await Promise.all([
+    supabase
+      .from("tenants")
+      .select("id, slug, name, plan, timezone, memberships(role)")
+      .eq("slug", slug)
+      .eq("memberships.user_id", user.id)
+      .maybeSingle(),
+    isPlatformAdmin(),
+  ]);
+  if (!row) notFound();
+  const { memberships, ...tenant } = row;
 
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("role")
-    .eq("tenant_id", tenant.id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  const role: Role | null = (membership?.role as Role | undefined) ?? ((await isPlatformAdmin()) ? "admin" : null);
+  const role: Role | null = (memberships[0]?.role as Role | undefined) ?? (platformAdmin ? "admin" : null);
   if (!role) notFound();
 
   return { tenant, role, user, supabase };

@@ -538,6 +538,64 @@ export type Database = {
           },
         ];
       };
+      generation_requests: {
+        Row: {
+          attempts: number;
+          batch_id: string;
+          created_at: string;
+          error: string | null;
+          finished_at: string | null;
+          id: string;
+          post_id: string;
+          requested_by: string | null;
+          started_at: string | null;
+          status: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          batch_id: string;
+          created_at?: string;
+          error?: string | null;
+          finished_at?: string | null;
+          id?: string;
+          post_id: string;
+          requested_by?: string | null;
+          started_at?: string | null;
+          status?: string;
+          tenant_id: string;
+        };
+        Update: {
+          attempts?: number;
+          batch_id?: string;
+          created_at?: string;
+          error?: string | null;
+          finished_at?: string | null;
+          id?: string;
+          post_id?: string;
+          requested_by?: string | null;
+          started_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "generation_requests_post_id_tenant_id_fkey";
+            columns: ["post_id", "tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "posts";
+            referencedColumns: ["id", "tenant_id"];
+          },
+          {
+            foreignKeyName: "generation_requests_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       ig_accounts: {
         Row: {
           account_type: string | null;
@@ -1226,6 +1284,13 @@ export type Database = {
       };
       apply_finding: { Args: { p_finding: string }; Returns: number };
       begin_generation: { Args: { p_note?: string; p_post: string }; Returns: undefined };
+      cancel_generation: { Args: { p_batch: string; p_tenant: string }; Returns: number };
+      claim_generation_requests: {
+        Args: { p_limit?: number; p_per_tenant?: number };
+        Returns: Database["public"]["Tables"]["generation_requests"]["Row"][];
+      };
+      enqueue_generation: { Args: { p_posts: string[]; p_tenant: string }; Returns: { batch_id: string; queued: number }[] };
+      start_generation_request: { Args: { p_request: string }; Returns: boolean };
       charge_credits: { Args: { p_amount: number; p_reason: string; p_tenant: string }; Returns: number };
       claim_awaiting_confirmation: {
         Args: { p_every?: string; p_limit?: number };

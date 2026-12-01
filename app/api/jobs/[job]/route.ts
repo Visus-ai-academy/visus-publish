@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { providersFromEnv } from "@/lib/ai/providers";
+import { drainGenerationQueue } from "@/lib/ai/queue";
 import { pollVideoJobs } from "@/lib/ai/video";
 import { refreshExpiringTokens } from "@/lib/meta/accounts";
 import { MetaApiError, refreshToken } from "@/lib/meta/client";
@@ -52,11 +53,18 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/jobs/[j
         console.error("poll-generation", e instanceof Error ? e.message : e);
         return [];
       });
+      // E continua a fila de "Gerar legendas e criativos" depois de responder
+      after(() => drainGenerationQueue(createAdminClient(), { providers: providersFromEnv() }));
       return NextResponse.json({ processed: results.length, results, videos: videos.length });
     }
     case "poll-generation": {
       const videos = await pollVideoJobs(db, { providers: providersFromEnv() });
       return NextResponse.json({ processed: videos.length, done: videos.filter((v) => v.state === "done").length, failed: videos.filter((v) => v.state === "failed").length });
+    }
+    case "generate-queue": {
+      // Responde na hora; a fila roda em seguida, no limite de tempo desta função
+      after(() => drainGenerationQueue(db, { providers: providersFromEnv() }));
+      return NextResponse.json({ started: true });
     }
     case "refresh-tokens": {
       if (!cfg) return NextResponse.json({ processed: 0, skipped: "Meta não configurada" });

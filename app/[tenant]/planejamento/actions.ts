@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { complianceFor } from "@/lib/ai/caption";
 import { generatePost, PlanError, suggestCadence, suggestThemes } from "@/lib/ai/plan";
 import { cadenceSchema, monthSlots, sortSlots, takenKeys, weekStart, type Slot } from "@/lib/plan/cadence";
 import { loadCadence } from "@/lib/plan/load";
 import { providersFromEnv } from "@/lib/ai/providers";
+import { drainGenerationQueue } from "@/lib/ai/queue";
 import { assignOwnThemes, parseThemeList, type ThemeItem } from "@/lib/ai/prompts/plan";
 import { can } from "@/lib/auth/permissions";
 import { FORMATS, storagePath, validateFiles } from "@/lib/posts/upload";
@@ -227,6 +229,39 @@ export async function proposeCadence(slug: string, raw: unknown): Promise<Result
   }
 }
 
+/**
+ * Põe posts na fila de geração. O servidor gera um por um (até dois ao mesmo tempo por cliente)
+ * e a pessoa pode sair da tela: a fila continua.
+ */
+export async function queueGeneration(slug: string, postIds: string[]): Promise<Result<{ queued: number }>> {
+  try {
+    const { tenant, supabase } = await editor(slug);
+    const ids = z.array(uuid).min(1).max(500).parse(postIds);
+    const { data, error } = await supabase.rpc("enqueue_generation", { p_tenant: tenant.id, p_posts: ids });
+    if (error) return { ok: false, error: "Não foi possível começar a geração." };
+    const queued = data?.[0]?.queued ?? 0;
+    if (!queued) return { ok: false, error: "Esses posts já estão na fila ou não podem ser gerados agora." };
+    after(() => drainGenerationQueue(createAdminClient(), { providers: providersFromEnv() }));
+    refresh(slug);
+    return { ok: true, queued };
+  } catch (e) {
+    return { ok: false, error: e instanceof PlanError ? e.message : "Não foi possível começar a geração." };
+  }
+}
+
+/** Tira da fila os posts do lote que ainda não começaram. Os que já estão gerando terminam. */
+export async function cancelGeneration(slug: string, batchId: string): Promise<Result<{ canceled: number }>> {
+  try {
+    const { tenant, supabase } = await editor(slug);
+    const { data, error } = await supabase.rpc("cancel_generation", { p_tenant: tenant.id, p_batch: uuid.parse(batchId) });
+    if (error) return { ok: false, error: "Não foi possível parar a geração." };
+    refresh(slug);
+    return { ok: true, canceled: data ?? 0 };
+  } catch (e) {
+    return { ok: false, error: e instanceof PlanError ? e.message : "Não foi possível parar a geração." };
+  }
+}
+
 /** Gera legenda e arte de um item do plano (uma chamada por post, para caber no tempo da função). */
 const regenerateInput = z
   .object({
@@ -246,7 +281,7 @@ export async function generateItem(slug: string, postId: string, raw?: unknown):
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
     const { only, hint } = parsed.data ?? {};
     const { error } = await supabase.rpc("begin_generation", { p_post: id, p_note: only ? NOTE[only] : undefined });
-    if (error) return { ok: false, error: error.code === "55P03" ? "Este post já está sendo gerado." : "Este post não pode ser gerado agora." };
+    if (error) return { ok: false, error: error.code === "55P03" ? (error.message.includes("fila") ? "Este post já está na fila de geração." : "Este post já está sendo gerado.") : "Este post não pode ser gerado agora." };
     const r = await generatePost(createAdminClient(), tenant.id, id, { providers: providersFromEnv(), only, hint: hint || undefined });
     refresh(slug);
     revalidatePath(`/${slug}/planejamento/${id}`);

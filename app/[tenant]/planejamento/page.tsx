@@ -14,10 +14,11 @@ import { firstProduct } from "@/lib/ai/prompts/brand";
 import { monthSlots, takenKeys, weekOptions, weeklySummary } from "@/lib/plan/cadence";
 import { DELETABLE_STATUSES } from "@/lib/posts/transitions";
 import { FormatTag } from "@/components/ui/format-tag";
-import { AddItemForm, GenerateAll, RowActions, SuggestForm } from "./plan-forms";
+import { latestBatch } from "@/lib/ai/queue";
+import { AddItemForm, GenerateAll, GenerationProgress, RowActions, SuggestForm } from "./plan-forms";
 import { BulkBar, PlanSelection, SelectAll, SelectRow } from "./bulk-delete";
 
-// Cada geração (legenda + arte) roda numa chamada; carrossel pode levar alguns minutos
+// "Gerar" põe na fila e a fila começa logo depois da resposta (after), no tempo desta função
 export const maxDuration = 300;
 
 const GENERATABLE = new Set(["planned", "rejected", "generation_failed"]);
@@ -67,7 +68,26 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
   const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: tenant.timezone, weekday: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
   const base = `/${tenant.slug}/planejamento`;
   const q = (o: { mes?: string; conta?: string }) => `${base}?mes=${o.mes ?? month}&conta=${o.conta ?? account.id}`;
-  const pending = (rows ?? []).filter((r) => r.origin === "ai" && GENERATABLE.has(r.status) && !(r.status === "planned" && r.caption));
+  // Fila de geração em segundo plano destes posts
+  const { data: requests } = rows?.length
+    ? await supabase
+        .from("generation_requests")
+        .select("post_id, batch_id, status, error, created_at, finished_at")
+        .eq("tenant_id", tenant.id)
+        .in(
+          "post_id",
+          rows.map((r) => r.id),
+        )
+        .gte("created_at", new Date(new Date().getTime() - 2 * 86_400_000).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(1000)
+    : { data: [] };
+  const inQueue = new Map<string, "queued" | "running">();
+  for (const q of requests ?? []) if (q.status === "queued" || q.status === "running") inQueue.set(q.post_id, q.status);
+  const batch = latestBatch(requests ?? []);
+  const lastFinished = Math.max(0, ...(requests ?? []).filter((q) => q.batch_id === batch?.batchId && q.finished_at).map((q) => new Date(q.finished_at!).getTime()));
+  const showBatch = batch && (batch.active > 0 || lastFinished > new Date().getTime() - 30 * 60_000);
+  const pending = (rows ?? []).filter((r) => r.origin === "ai" && GENERATABLE.has(r.status) && !(r.status === "planned" && r.caption) && !inQueue.has(r.id));
   const providerLabel = (p: string | null) => (p && p in PROVIDER_LABELS ? PROVIDER_LABELS[p as CaptionProviderId] : "—");
   const defaultDate = month === current ? tomorrowIn(tenant.timezone) : `${month}-01`;
   const [cadence, { data: brand }] = await Promise.all([
@@ -177,6 +197,7 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
               </div>
               {canEdit && pending.length ? <GenerateAll slug={tenant.slug} ids={pending.map((r) => r.id)} /> : null}
             </div>
+            {showBatch ? <GenerationProgress slug={tenant.slug} summary={batch} canEdit={canEdit} /> : null}
             {canEdit ? <BulkBar slug={tenant.slug} warnIds={deletable.filter((r) => r.status in WARN).map((r) => r.id)} /> : null}
             {error ? (
               <div className="p-4">
@@ -237,6 +258,7 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
                                 regenerate={!!r.caption}
                                 canDelete={DELETABLE.has(r.status)}
                                 warn={WARN[r.status]}
+                                queued={inQueue.get(r.id)}
                               /> : null}
                           </td>
                         </tr>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { ErrorNote } from "@/components/ui/states";
@@ -10,7 +10,7 @@ import { Notice } from "@/components/ui/status";
 import { FORMATS, FORMAT_LABELS } from "@/lib/posts/upload";
 import type { WeekOption } from "@/lib/plan/cadence";
 import { parseThemeList } from "@/lib/ai/prompts/plan";
-import { addPlanItem, generateItem, suggestPlan } from "./actions";
+import { addPlanItem, cancelGeneration, queueGeneration, suggestPlan } from "./actions";
 import { DeletePostButton } from "../delete-post-button";
 
 export function AddItemForm({ slug, accountId, defaultDate, placeholder }: { slug: string; accountId: string; defaultDate: string; placeholder: string }) {
@@ -195,52 +195,124 @@ export function SuggestForm({
   );
 }
 
-/** Gera um post por vez, para cada chamada caber no tempo da função e o progresso aparecer. */
+/** Põe na fila os posts sem conteúdo. O servidor gera em segundo plano; a tela só acompanha. */
 export function GenerateAll({ slug, ids }: { slug: string; ids: string[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [progress, setProgress] = useState<string | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
   return (
     <div className="flex flex-col items-end gap-2">
       <Button
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const errs: string[] = [];
-            for (const [i, id] of ids.entries()) {
-              setProgress(`Gerando ${i + 1} de ${ids.length}…`);
-              const r = await generateItem(slug, id);
-              if (!r.ok) {
-                errs.push(r.error);
-                // Sem chave ou recusa da conta: não adianta seguir
-                if (/configurada|chave|créditos/.test(r.error)) break;
-              }
-              router.refresh();
-            }
-            setErrors([...new Set(errs)]);
-            setProgress(null);
+            const r = await queueGeneration(slug, ids);
+            setError(r.ok ? null : r.error);
+            router.refresh();
           })
         }
       >
-        {progress ?? "Gerar legendas e criativos"}
+        {pending ? "Colocando na fila…" : "Gerar legendas e criativos"}
       </Button>
-      {pending ? <p className="text-[13px] text-text-2">Pode levar alguns minutos. Mantenha esta página aberta.</p> : null}
-      {errors.length ? <ErrorNote>{errors.join(" ")}</ErrorNote> : null}
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
     </div>
   );
 }
 
-export function RowActions({ slug, postId, canGenerate, regenerate, canDelete, warn }: { slug: string; postId: string; canGenerate: boolean; regenerate: boolean; canDelete: boolean; warn?: string }) {
+export type QueueSummary = { batchId: string; total: number; done: number; failed: number; active: number; canceled: number; errors: string[] };
+
+/** Progresso da fila. Enquanto houver posts na fila, atualiza a tela a cada poucos segundos. */
+export function GenerationProgress({ slug, summary, canEdit }: { slug: string; summary: QueueSummary; canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const { active, total, done, failed, canceled, errors, batchId } = summary;
+
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => router.refresh(), 6000);
+    return () => clearInterval(t);
+  }, [active, router]);
+
+  const finished = done + failed;
+  return (
+    <div className="flex flex-col gap-1 border-b border-border px-4 py-3" role="status" aria-live="polite">
+      {active ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[14px] font-semibold tabular-nums">
+              Gerando em segundo plano: {finished} de {total - canceled} prontos
+            </p>
+            <p className="text-[13px] text-text-2">Pode sair desta tela ou fechar o navegador. A geração continua e esta lista se atualiza sozinha.</p>
+          </div>
+          {canEdit ? (
+            <Button
+              variant="secondary"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const r = await cancelGeneration(slug, batchId);
+                  setError(r.ok ? null : r.error);
+                  router.refresh();
+                })
+              }
+            >
+              {pending ? "Parando…" : "Parar a fila"}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-[14px] tabular-nums">
+          Geração concluída: {done} de {total - canceled} prontos{failed ? `, ${failed} com erro` : ""}
+          {canceled ? `, ${canceled} tirados da fila` : ""}.
+        </p>
+      )}
+      {errors.length ? <ErrorNote>{errors.join(" ")}</ErrorNote> : null}
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+    </div>
+  );
+}
+
+export function RowActions({
+  slug,
+  postId,
+  canGenerate,
+  regenerate,
+  canDelete,
+  warn,
+  queued,
+}: {
+  slug: string;
+  postId: string;
+  canGenerate: boolean;
+  regenerate: boolean;
+  canDelete: boolean;
+  warn?: string;
+  /** Na fila ou gerando em segundo plano. */
+  queued?: "queued" | "running";
+}) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const btn = "h-10 rounded-md px-2.5 text-[13px] font-semibold transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[.98] disabled:opacity-60";
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
-        {canGenerate ? (
-          <button className={btn} disabled={pending} onClick={() => start(async () => setError(((r) => (r.ok ? null : r.error))(await generateItem(slug, postId))))}>
-            {pending ? "Gerando…" : regenerate ? "Gerar de novo" : "Gerar"}
+        {queued ? (
+          <span className="px-2.5 text-[13px] text-text-2">{queued === "running" ? "Gerando…" : "Na fila"}</span>
+        ) : canGenerate ? (
+          <button
+            className={btn}
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const r = await queueGeneration(slug, [postId]);
+                setError(r.ok ? null : r.error);
+                router.refresh();
+              })
+            }
+          >
+            {pending ? "Na fila…" : regenerate ? "Gerar de novo" : "Gerar"}
           </button>
         ) : null}
         <Link href={`/${slug}/planejamento/${postId}`} className={`${btn} inline-flex items-center`}>

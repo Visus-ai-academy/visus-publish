@@ -62,8 +62,11 @@ test("editor pede temas do mês, gera legendas e artes e envia o vídeo do Reels
   const reels = page.getByRole("row").filter({ hasText: "Um dia na recepção" }).first();
   await expect(foto.getByText("Planejado")).toBeVisible();
 
+  // A geração vai para a fila do servidor; a tela acompanha sozinha
   await page.getByRole("button", { name: "Gerar legendas e criativos" }).click();
+  await expect(page.getByText(/Gerando em segundo plano|Geração concluída/)).toBeVisible();
   await expect(foto.getByText("Agendado")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Geração concluída: 2 de 2 prontos", { exact: false })).toBeVisible({ timeout: 30_000 });
   await expect(reels.getByText("Aguardando vídeo")).toBeVisible();
   await expect(foto.getByText("OpenAI (ChatGPT)")).toBeVisible();
 

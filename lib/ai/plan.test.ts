@@ -240,7 +240,7 @@ describe("temas escritos pela equipe", () => {
 describe("menos cara de IA", () => {
   it("arte pede fotografia real, evita clichês e sai sem texto no quadro do vídeo", () => {
     const p = imagePrompt({ theme: "T", title: "Título", format: "image" });
-    expect(p).toContain("fotografia real");
+    expect(p).toContain("Direção de arte deste post");
     expect(p).toContain("hologramas");
     const frame = imagePrompt({ theme: "T", title: "Título", format: "reels", noText: true });
     expect(frame).toContain("Sem texto escrito na imagem.");
@@ -253,5 +253,37 @@ describe("menos cara de IA", () => {
     expect(p.user).toContain("Orientação obrigatória de quem planeja: Vector, Pulse");
     expect(p.system).toContain("sem traduzir nem interpretar");
     expect(p.system).toContain("Evite clichês de IA");
+  });
+});
+
+import { isTechBusiness, pickVisual, VISUAL_DIRECTIONS } from "./prompts/visual";
+
+describe("variedade das artes", () => {
+  it("não repete as direções de arte recentes e alterna cenas com e sem pessoa", () => {
+    let recent: { direction: string; person: string | null }[] = [];
+    const seen: string[] = [];
+    for (let n = 0; n < 6; n++) {
+      const v = pickVisual(`post-${n}`, recent, { tech: true });
+      seen.push(v.direction.id);
+      recent = [{ direction: v.direction.id, person: v.person }, ...recent];
+    }
+    expect(new Set(seen).size).toBe(6);
+    // nunca três cenas com pessoa seguidas
+    const withPerson = seen.map((id) => VISUAL_DIRECTIONS.find((d) => d.id === id)!.person);
+    for (let n = 2; n < withPerson.length; n++) expect(withPerson[n] && withPerson[n - 1] && withPerson[n - 2]).toBe(false);
+  });
+
+  it("negócio sem tecnologia não recebe cenas de tela de software", () => {
+    for (let n = 0; n < 30; n++) expect(pickVisual(`x-${n}`, [], { tech: false }).direction.tech).toBeFalsy();
+    expect(isTechBusiness("Software de gestão para clínicas: agenda, prontuário com IA")).toBe(true);
+    expect(isTechBusiness("Padaria artesanal com pães de fermentação natural")).toBe(false);
+  });
+
+  it("prompt leva a direção e a pessoa escolhidas", () => {
+    const v = pickVisual("s", [], { tech: true });
+    const p = imagePrompt({ theme: "T", title: "Título", format: "image", visual: v });
+    expect(p).toContain(v.direction.prompt);
+    if (v.person) expect(p).toContain(v.person);
+    expect(p).toContain("mão no queixo");
   });
 });

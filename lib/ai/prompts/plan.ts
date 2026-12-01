@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Format } from "@/lib/posts/upload";
 import { WEEKDAY_SHORT, type MonthSlot } from "@/lib/plan/cadence";
 import { businessLines, STAY_IN_NICHE, visualLines, type Brand } from "./brand";
+import { isTechBusiness, pickVisual, type Visual } from "./visual";
 
 export const FORMAT_WORD = { foto: "image", carrossel: "carousel", reels: "reels", stories: "story" } as const satisfies Record<string, Format>;
 
@@ -126,7 +127,10 @@ export const ASPECT: Record<Format, "4:5" | "9:16"> = { image: "4:5", carousel: 
 
 /** O que deixa a arte com "cara de IA". Vale para a arte e para o quadro inicial do vídeo. */
 export const IMAGE_AVOID =
-  "Evite tudo o que entrega imagem de IA: hologramas, circuitos, cérebros digitais, robôs, chips escrito IA, ícones flutuando, telas brilhando com gráficos, interfaces inventadas, neon, brilho e partículas mágicas, gradientes roxo e azul, ícones 3D de massinha, tudo perfeito e simétrico demais, pele de plástico, sorriso de banco de imagem, cores saturadas demais.";
+  "Evite tudo o que entrega imagem de IA: hologramas, circuitos, cérebros digitais, robôs, chips escrito IA, ícones e telas flutuando no ar, neon, brilho e partículas mágicas, gradientes roxo e azul, ícones 3D de massinha, tudo perfeito e simétrico demais, pele de plástico, sorriso de banco de imagem, cores saturadas demais. Evite também a cena batida de pessoa pensativa com a mão no queixo diante do notebook.";
+
+/** Texto do perfil que diz se o negócio é de tecnologia. */
+export const techText = (b: Brand | null | undefined) => [b?.segment, b?.products, b?.business_description].filter(Boolean).join(" ");
 
 /** Prompt da arte: tema + brief visual + proporção + texto curto a escrever na imagem. */
 export function imagePrompt(i: {
@@ -139,13 +143,18 @@ export function imagePrompt(i: {
   hint?: string;
   /** Quadro inicial do vídeo: sem texto escrito. */
   noText?: boolean;
+  /** Direção de arte escolhida para o post (varia entre posts). Sem ela, sai do tema. */
+  visual?: Visual;
 }): string {
   const b = i.brand ?? {};
+  const v = i.visual ?? pickVisual(i.theme, [], { tech: isTechBusiness(techText(b)) });
   return [
     `Arte para Instagram (${ASPECT[i.format]}${i.format === "story" ? ", Stories" : i.format === "reels" ? ", Reels" : ", feed"}) sobre: ${i.theme}.`,
-    i.slide ? `Slide ${i.slide.n} de ${i.slide.total} de um carrossel; mantenha a mesma foto de base, a mesma tipografia e o mesmo layout em todos os slides.` : "",
-    "Estilo: fotografia real e editorial, como se um fotógrafo tivesse feito a foto para a marca. Uma cena concreta e cotidiana ligada ao tema, com pessoas, mãos, objetos ou lugares de verdade no Brasil. Luz natural, câmera full frame com lente 35 mm ou 50 mm, profundidade de campo rasa, um pouco de granulação, cores naturais, composição simples com espaço livre.",
-    "Ideias abstratas (tecnologia, gestão, IA, produtividade) aparecem pelo resultado humano: alguém trabalhando, conversando, anotando, decidindo. Nunca pela máquina.",
+    i.slide ? `Slide ${i.slide.n} de ${i.slide.total} de um carrossel; mantenha a mesma direção de arte, a mesma tipografia e o mesmo layout em todos os slides, variando só o conteúdo.` : "",
+    `Direção de arte deste post (siga à risca; cada post da marca usa uma diferente): ${v.direction.prompt}`,
+    v.person ? `Pessoa da cena: ${v.person}. Papel, roupa e ambiente adaptados ao ramo do negócio (jaleco só se for profissional de saúde atendendo). Pose natural, fazendo algo, olhando para o que faz.` : "",
+    "Se for foto: real e editorial, no Brasil, luz natural, lente 35 mm ou 50 mm, cores naturais, um pouco de granulação. Se for arte gráfica: plana, limpa, com muito espaço livre.",
+    "Quando aparecer tecnologia, ela é como de verdade: computadores e celulares reais com telas de interface plana e legível, como um aplicativo atual.",
     IMAGE_AVOID,
     i.noText
       ? "Sem texto escrito na imagem."

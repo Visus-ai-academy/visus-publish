@@ -55,8 +55,8 @@ export function visualLines(b: Brand | null | undefined): string[] {
   const x = b ?? {};
   return [
     x.segment ? `A cena é do mundo deste negócio (${flat(x.segment, 160)})${x.products ? `, com o que ele oferece: ${flat(x.products, 300)}` : ""}.` : "",
-    x.audience ? `Pessoas na cena parecidas com os clientes: ${flat(x.audience, 200)}.` : "",
-    x.visual_style ? `Como a marca quer os criativos (siga; vale mais que o estilo padrão acima): ${flat(x.visual_style, 1200)}.` : "",
+    x.audience ? `Quando a cena tiver pessoas, elas são do mundo destes clientes, variando quem aparece: ${flat(x.audience, 200)}.` : "",
+    x.visual_style ? `Como a marca quer os criativos (siga no clima, nas cores e no acabamento; a cena e o enquadramento vêm da direção de arte deste post): ${flat(x.visual_style, 1200)}.` : "",
     x.visual_avoid ? `A marca não quer ver: ${flat(x.visual_avoid, 600)}.` : "",
   ].filter(Boolean);
 }

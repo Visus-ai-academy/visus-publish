@@ -55,7 +55,7 @@ describe("perfil do negócio (brand_profiles)", () => {
   });
 
   it("o banco limita o tamanho dos textos", async () => {
-    const { error } = await service.from("brand_profiles").update({ segment: "x".repeat(201) }).eq("ig_account_id", account);
+    const { error } = await service.from("brand_profiles").update({ segment: "x".repeat(301) }).eq("ig_account_id", account);
     expect(error).not.toBeNull();
   });
 });

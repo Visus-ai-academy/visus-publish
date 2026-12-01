@@ -83,6 +83,16 @@ describe("tela do perfil", () => {
     expect(brandProfileSchema.safeParse({ accountId: "x" }).success).toBe(false);
   });
 
+  it("quebra de linha do navegador (\\r\\n) conta como 1 caractere, como no contador da tela", () => {
+    const base = { accountId: "6f1c1d3e-1f7a-4e43-9a37-0e3a3d2b1c11", colors: "", fonts: "", default_hashtags: "" };
+    const lines = Array.from({ length: 1000 }, () => "abcde").join("\r\n"); // 5.999 na tela, 6.998 com \r\n
+    const ok = brandProfileSchema.safeParse({ ...base, audience_pains: lines });
+    expect(ok.success).toBe(true);
+    const tooLong = brandProfileSchema.safeParse({ ...base, audience_pains: "x".repeat(6001) });
+    expect(tooLong.success).toBe(false);
+    if (!tooLong.success) expect(tooLong.error.issues[0].message).toContain("6.000");
+  });
+
   it("exemplos do Planejamento vêm do produto do cliente, nunca de outro ramo", () => {
     expect(firstProduct(brand)).toBe("Lentes de contato dental");
     expect(firstProduct({ products: "- Pão de fermentação natural, bolos" })).toBe("Pão de fermentação natural");

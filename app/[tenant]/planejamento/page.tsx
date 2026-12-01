@@ -2,13 +2,15 @@ import Link from "next/link";
 import { PageHeader } from "@/components/shell/app-shell";
 import { SCREENS } from "@/components/shell/nav";
 import { EmptyState, ErrorNote } from "@/components/ui/states";
-import { StatusDot } from "@/components/ui/status";
+import { Notice, StatusDot } from "@/components/ui/status";
 import { firstMediaUrls, Thumb } from "@/components/ui/thumb";
 import { PROVIDER_LABELS, type CaptionProviderId } from "@/lib/ai/providers";
 import { can } from "@/lib/auth/permissions";
 import { resolveTenant } from "@/lib/tenant";
 import { monthRange, shiftMonth, tomorrowIn, utcToZoned, zonedToUtc } from "@/lib/time";
 import { loadCadence } from "@/lib/plan/load";
+import { planPlaceholders, profileProgress } from "@/lib/brand/profile";
+import { firstProduct } from "@/lib/ai/prompts/brand";
 import { monthSlots, takenKeys, weekOptions, weeklySummary } from "@/lib/plan/cadence";
 import { DELETABLE_STATUSES } from "@/lib/posts/transitions";
 import { FormatTag } from "@/components/ui/format-tag";
@@ -68,7 +70,18 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
   const pending = (rows ?? []).filter((r) => r.origin === "ai" && GENERATABLE.has(r.status) && !(r.status === "planned" && r.caption));
   const providerLabel = (p: string | null) => (p && p in PROVIDER_LABELS ? PROVIDER_LABELS[p as CaptionProviderId] : "—");
   const defaultDate = month === current ? tomorrowIn(tenant.timezone) : `${month}-01`;
-  const cadence = await loadCadence(supabase, tenant.id, account.id);
+  const [cadence, { data: brand }] = await Promise.all([
+    loadCadence(supabase, tenant.id, account.id),
+    supabase
+      .from("brand_profiles")
+      .select("segment, business_description, products, audience, audience_pains, tone, visual_style")
+      .eq("tenant_id", tenant.id)
+      .eq("ig_account_id", account.id)
+      .maybeSingle(),
+  ]);
+  const examples = planPlaceholders(firstProduct(brand));
+  const profile = profileProgress(brand);
+  const profileHref = `/${tenant.slug}/marca?conta=${account.id}`;
   const soonest = new Date().getTime() + 60 * 60_000;
   const today = utcToZoned(new Date(), tenant.timezone).date;
   const taken = takenKeys(rows ?? [], tenant.timezone);
@@ -107,11 +120,27 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
           </div>
         </nav>
 
+        {canEdit && !(brand?.segment || cadence.niche) ? (
+          <Notice tone="info">
+            A IA ainda não conhece o negócio de @{account.username}, por isso os temas podem sair fora do nicho.{" "}
+            <Link href={profileHref} className="font-semibold underline">
+              Preencher o perfil do negócio
+            </Link>
+          </Notice>
+        ) : canEdit && profile.filled < profile.total ? (
+          <p className="text-[13px] text-text-2">
+            A IA usa o perfil do negócio de @{account.username} ({profile.filled} de {profile.total} itens preenchidos).{" "}
+            <Link href={profileHref} className="text-brand-dark underline">
+              Completar o perfil
+            </Link>
+          </p>
+        ) : null}
+
         {canEdit ? (
           <section aria-label="Adicionar e sugerir temas" className="flex flex-col gap-2">
             <div className="grid items-start gap-5 lg:grid-cols-2">
               <div className="rounded-lg border border-border p-5">
-                <AddItemForm slug={tenant.slug} accountId={account.id} defaultDate={defaultDate} />
+                <AddItemForm slug={tenant.slug} accountId={account.id} defaultDate={defaultDate} placeholder={examples.theme} />
               </div>
               <div className="rounded-lg border border-border p-5">
                 <SuggestForm
@@ -120,6 +149,7 @@ export default async function PlanningPage({ params, searchParams }: PageProps<"
                   month={month}
                   monthName={monthName}
                   weeks={weekOptions(freeSlots, month)}
+                  placeholders={examples}
                   cadence={{ summary: weeklySummary(cadence.slots), saved: cadence.saved, free: freeSlots.length, href: `${base}/cadencia?conta=${account.id}&mes=${month}` }}
                 />
               </div>

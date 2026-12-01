@@ -200,7 +200,7 @@ export function UploadForm({ slug, accounts, defaultDate }: { slug: string; acco
           maxLength={120}
           value={theme}
           onChange={(e) => setTheme(e.target.value)}
-          placeholder="Ex.: como reduzir faltas em consultas"
+          placeholder="Ex.: a dúvida que seus clientes mais fazem"
         />
       </Field>
 

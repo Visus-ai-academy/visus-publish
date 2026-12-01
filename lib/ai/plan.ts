@@ -3,7 +3,8 @@ import type { Format } from "@/lib/posts/upload";
 import type { Database } from "@/lib/supabase/database.types";
 import { pickProvider } from "./caption";
 import { healthFlags, mergeFlags } from "./health";
-import { captionOutputSchema, captionPrompt, composeCaption, type Brand } from "./prompts/caption";
+import { captionOutputSchema, captionPrompt, composeCaption } from "./prompts/caption";
+import { BRAND_COLUMNS, type Brand } from "./prompts/brand";
 import { ASPECT, chunk, imagePrompt, themesOutputSchema, themesPrompt, toItems, type ThemeItem } from "./prompts/plan";
 import { captionProvider, imageProvider, type ProvidersConfig } from "./providers";
 import { AiProviderError } from "./providers/types";
@@ -28,7 +29,7 @@ const publicMessage = (e: unknown) => (e instanceof AiProviderError || e instanc
 async function loadBrand(db: Db, tenantId: string, accountId: string): Promise<Brand | null> {
   const { data } = await db
     .from("brand_profiles")
-    .select("tone, audience, forbidden_topics, default_hashtags, is_healthcare, colors, fonts")
+    .select(BRAND_COLUMNS)
     .eq("tenant_id", tenantId)
     .eq("ig_account_id", accountId)
     .maybeSingle();

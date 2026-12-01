@@ -4,6 +4,7 @@ import { FORMATS } from "@/lib/posts/upload";
 import type { Database } from "@/lib/supabase/database.types";
 import { healthFlags, mergeFlags } from "./health";
 import { captionOutputSchema, captionPrompt, composeCaption, type CaptionPromptInput } from "./prompts/caption";
+import { BRAND_COLUMNS } from "./prompts/brand";
 import { openaiTranscribe } from "./providers/openai";
 import {
   CAPTION_PROVIDERS,
@@ -109,7 +110,7 @@ export async function suggestCaption(db: Db, tenantId: string, input: SuggestInp
   if (!account) throw new SuggestError("Conta não encontrada.");
   const { data: brand } = await db
     .from("brand_profiles")
-    .select("tone, audience, forbidden_topics, default_hashtags, is_healthcare")
+    .select(BRAND_COLUMNS)
     .eq("tenant_id", tenantId)
     .eq("ig_account_id", account.id)
     .maybeSingle();

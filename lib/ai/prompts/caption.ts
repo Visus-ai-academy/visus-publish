@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Format } from "@/lib/posts/upload";
+import { businessLines, STAY_IN_NICHE, type Brand } from "./brand";
 
 export const CAPTION_MAX = 2200;
 export const HASHTAG_MAX = 30;
@@ -18,15 +19,7 @@ export const captionOutputSchema = z.object({
 });
 export type CaptionOutput = z.infer<typeof captionOutputSchema>;
 
-export type Brand = {
-  tone?: string | null;
-  audience?: string | null;
-  forbidden_topics?: string | null;
-  default_hashtags?: string[] | null;
-  is_healthcare?: boolean | null;
-  colors?: string[] | null;
-  fonts?: string[] | null;
-};
+export type { Brand } from "./brand";
 
 export type CaptionPromptInput = {
   format: Format;
@@ -60,6 +53,7 @@ export function captionPrompt(input: CaptionPromptInput): { system: string; user
       ? "Olhe a mídia enviada e escreva o tema e a legenda de um post do Instagram sobre o que ela mostra."
       : "Escreva a legenda de um post do Instagram sobre o tema dado.",
     "Não invente fatos específicos (nomes, preços, datas, lugares, números).",
+    STAY_IN_NICHE,
     "Escreva como uma pessoa da marca falando com o público: frases curtas, palavras do dia a dia, um exemplo concreto. Evite clichês de texto de IA: \"no mundo de hoje\", \"descubra\", \"desvende\", \"transforme\", \"potencialize\", \"Você sabia que\", \"não é só X, é Y\", travessões em excesso, emoji em toda linha e listas com emoji.",
     input.audio ? "Se houver fala no áudio, use o que é dito como base principal do tema e da legenda, sem copiar trechos longos." : "",
     carousel
@@ -69,7 +63,7 @@ export function captionPrompt(input: CaptionPromptInput): { system: string; user
     "tema: título curto do post, até 80 caracteres, sem hashtag nem emoji.",
     story
       ? 'legenda: "" (Stories não têm legenda). hashtags: [].'
-      : `legenda: texto do post com gancho na primeira linha, parágrafos curtos e chamada para ação no fim; até ${CAPTION_MAX - 300} caracteres, sem hashtags no texto.`,
+      : `legenda: texto do post com gancho na primeira linha, parágrafos curtos e chamada para ação no fim (use a chamada preferida do perfil, se houver); até ${CAPTION_MAX - 300} caracteres, sem hashtags no texto.`,
     story ? "" : `hashtags: de 5 a 15 hashtags relevantes, cada uma começando com #. Nunca mais de ${HASHTAG_MAX}.`,
     'riscos: lista de problemas de conformidade encontrados; [] se nenhum.',
     b.is_healthcare ? HEALTH_RULES : "",
@@ -88,9 +82,7 @@ export function captionPrompt(input: CaptionPromptInput): { system: string; user
           : "Segue a imagem do post.",
     input.audio && "heard" in input.audio ? "Segue também o áudio do vídeo." : "",
     input.audio && "transcript" in input.audio ? `Transcrição do áudio do vídeo: """${input.audio.transcript.slice(0, 6000)}"""` : "",
-    b.tone ? `Tom de voz: ${b.tone}` : "",
-    b.audience ? `Público: ${b.audience}` : "",
-    b.forbidden_topics ? `Não fale de: ${b.forbidden_topics}` : "",
+    ...businessLines(b),
     input.hint ? `Orientação de quem está postando: ${input.hint}` : "",
   ]
     .filter(Boolean)

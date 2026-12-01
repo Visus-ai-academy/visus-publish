@@ -37,16 +37,16 @@ export const STAY_IN_NICHE =
 /** Linhas do perfil para os prompts de texto (temas, legenda, cadência). */
 export function businessLines(b: Brand | null | undefined, opts: { niche?: string | null } = {}): string[] {
   const x = b ?? {};
-  const segment = flat(x.segment, 200) || flat(opts.niche, 200);
+  const segment = flat(x.segment, 300) || flat(opts.niche, 300);
   return [
     segment ? `Ramo e segmento: ${segment}` : "",
-    x.business_description ? `O negócio: ${flat(x.business_description, 1500)}` : "",
-    x.products ? `Produtos e serviços: ${flat(x.products, 2000)}` : "",
-    x.audience ? `Clientes e público: ${flat(x.audience, 1000)}` : "",
-    x.audience_pains ? `Dúvidas, dores e desejos dos clientes: ${flat(x.audience_pains, 1500)}` : "",
-    x.tone ? `Tom de voz: ${flat(x.tone, 600)}` : "",
-    x.call_to_action ? `Chamada para ação preferida: ${flat(x.call_to_action, 200)}` : "",
-    x.forbidden_topics ? `Não fale de: ${flat(x.forbidden_topics, 1000)}` : "",
+    x.business_description ? `O negócio: ${flat(x.business_description, 6000)}` : "",
+    x.products ? `Produtos e serviços: ${flat(x.products, 6000)}` : "",
+    x.audience ? `Clientes e público: ${flat(x.audience, 4000)}` : "",
+    x.audience_pains ? `Dúvidas, dores e desejos dos clientes: ${flat(x.audience_pains, 6000)}` : "",
+    x.tone ? `Tom de voz: ${flat(x.tone, 2000)}` : "",
+    x.call_to_action ? `Chamada para ação preferida: ${flat(x.call_to_action, 300)}` : "",
+    x.forbidden_topics ? `Não fale de: ${flat(x.forbidden_topics, 3000)}` : "",
   ].filter(Boolean);
 }
 
@@ -56,8 +56,8 @@ export function visualLines(b: Brand | null | undefined): string[] {
   return [
     x.segment ? `A cena é do mundo deste negócio (${flat(x.segment, 160)})${x.products ? `, com o que ele oferece: ${flat(x.products, 300)}` : ""}.` : "",
     x.audience ? `Pessoas na cena parecidas com os clientes: ${flat(x.audience, 200)}.` : "",
-    x.visual_style ? `Como a marca quer os criativos (siga; vale mais que o estilo padrão acima): ${flat(x.visual_style, 700)}.` : "",
-    x.visual_avoid ? `A marca não quer ver: ${flat(x.visual_avoid, 400)}.` : "",
+    x.visual_style ? `Como a marca quer os criativos (siga; vale mais que o estilo padrão acima): ${flat(x.visual_style, 1200)}.` : "",
+    x.visual_avoid ? `A marca não quer ver: ${flat(x.visual_avoid, 600)}.` : "",
   ].filter(Boolean);
 }
 

@@ -36,7 +36,7 @@ export async function startPostVideo(
       const img = await imageProvider(imageAi.id, i.providers).generateImage({
         apiKey: imageAi.key,
         model: imageAi.model,
-        prompt: imagePrompt({ theme: i.theme, title: i.theme, format: "reels", brand: i.brand, hint: i.hint }).replace(/Escreva na arte[^\n]*\n/, "Sem texto escrito na imagem.\n"),
+        prompt: imagePrompt({ theme: i.theme, title: i.theme, format: "reels", brand: i.brand, hint: i.hint, noText: true }),
         aspect: "9:16",
       });
       framePath = `${tenantId}/${postId}/ai-frame-${Date.now().toString(36)}.${img.mime === "image/png" ? "png" : "jpg"}`;

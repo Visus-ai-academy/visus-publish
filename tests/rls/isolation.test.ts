@@ -138,6 +138,14 @@ describe("isolamento entre clientes", () => {
     expect(still.theme).toBe("Tema de teste");
   });
 
+  it("exclusão em massa só apaga posts do próprio cliente", async () => {
+    const mineA = await newPost(tenantA.id, accountA.id);
+    const otherB = await newPost(tenantB.id, accountB.id);
+    const del = must(await adminA.client.from("posts").delete().in("id", [mineA.id, otherB.id, postB.id]).select("id"));
+    expect(del).toEqual([{ id: mineA.id }]);
+    expect(must(await service.from("posts").select("id").in("id", [otherB.id, postB.id]))).toHaveLength(2);
+  });
+
   it("post não muda de cliente", async () => {
     const { error } = await service.from("posts").update({ tenant_id: tenantB.id }).eq("id", postA.id);
     expect(error).not.toBeNull();

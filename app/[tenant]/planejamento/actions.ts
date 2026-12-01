@@ -7,6 +7,7 @@ import { generatePost, PlanError, suggestCadence, suggestThemes } from "@/lib/ai
 import { cadenceSchema, monthSlots, sortSlots, takenKeys, weekStart, type Slot } from "@/lib/plan/cadence";
 import { loadCadence } from "@/lib/plan/load";
 import { providersFromEnv } from "@/lib/ai/providers";
+import { assignOwnThemes, parseThemeList, type ThemeItem } from "@/lib/ai/prompts/plan";
 import { can } from "@/lib/auth/permissions";
 import { FORMATS, storagePath, validateFiles } from "@/lib/posts/upload";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -57,13 +58,20 @@ export async function addPlanItem(slug: string, raw: unknown): Promise<Result> {
 const suggestSchema = z.object({
   accountId: z.string().uuid("Escolha a conta."),
   month: z.string().regex(/^\d{4}-\d{2}$/),
-  hint: z.string().trim().max(300).optional(),
+  hint: z.string().trim().max(300, "A orientação passa de 300 caracteres.").optional(),
   /** Segunda-feira da semana escolhida; sem ela, o mês inteiro. */
   week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Temas escritos pela equipe, um por linha: entram nas primeiras vagas, do jeito que foram escritos. */
+  themes: z.string().max(12_000, "A lista de temas está longa demais.").optional(),
+  /** Com temas próprios: a IA completa as vagas que sobrarem. */
+  fill: z.boolean().optional().default(true),
 });
 
-/** Preenche com temas da IA as vagas livres da cadência da conta no mês. */
-export async function suggestPlan(slug: string, raw: unknown): Promise<Result<{ added: number }>> {
+/**
+ * Preenche as vagas livres da cadência da conta no mês: primeiro com os temas da equipe
+ * (na ordem das vagas), depois, se pedido, com temas da IA.
+ */
+export async function suggestPlan(slug: string, raw: unknown): Promise<Result<{ added: number; own: number; left: number; aiError?: string }>> {
   try {
     const { tenant, supabase } = await editor(slug);
     const parsed = suggestSchema.safeParse(raw);
@@ -91,6 +99,23 @@ export async function suggestPlan(slug: string, raw: unknown): Promise<Result<{ 
     );
     if (!slots.length) return { ok: false, error: s.week ? "Todas as vagas desta semana já têm tema." : "Todas as vagas da cadência deste mês já têm tema." };
 
+    const own = assignOwnThemes(parseThemeList(s.themes ?? ""), slots);
+    const toRow = (i: ThemeItem) => ({
+      tenant_id: tenant.id,
+      ig_account_id: s.accountId,
+      scheduled_at: zonedToUtc(i.date, i.time, tenant.timezone).toISOString(),
+      theme: i.theme,
+      format: i.format,
+      origin: "ai" as const,
+    });
+    if (own.items.length) {
+      const { error } = await supabase.from("posts").insert(own.items.map(toRow));
+      if (error) return { ok: false, error: "Não foi possível salvar os temas." };
+      refresh(slug);
+    }
+    const askAi = own.items.length ? s.fill && own.rest.length > 0 : true;
+    if (!askAi) return { ok: true, added: own.items.length, own: own.items.length, left: own.left.length };
+
     const { data: existing } = await supabase
       .from("posts")
       .select("theme")
@@ -100,27 +125,57 @@ export async function suggestPlan(slug: string, raw: unknown): Promise<Result<{ 
       .limit(80);
 
     const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
-    const items = await suggestThemes(
-      createAdminClient(),
-      tenant.id,
-      { accountId: s.accountId, monthLabel, slots, existing: (existing ?? []).map((p) => p.theme), hint: s.hint, niche: cadence.niche },
-      { providers: providersFromEnv() },
-    );
-    const rows = items.map((i) => ({
-      tenant_id: tenant.id,
-      ig_account_id: s.accountId,
-      scheduled_at: zonedToUtc(i.date, i.time, tenant.timezone).toISOString(),
-      theme: i.theme,
-      format: i.format,
-      origin: "ai" as const,
-    }));
-    const { error } = await supabase.from("posts").insert(rows);
+    let items: ThemeItem[];
+    try {
+      items = await suggestThemes(
+        createAdminClient(),
+        tenant.id,
+        {
+          accountId: s.accountId,
+          monthLabel,
+          slots: own.rest,
+          existing: [...own.items.map((i) => i.theme), ...(existing ?? []).map((p) => p.theme)],
+          hint: s.hint,
+          niche: cadence.niche,
+        },
+        { providers: providersFromEnv() },
+      );
+    } catch (e) {
+      // Os temas da equipe já ficaram salvos: avisa e segue
+      if (own.items.length) return { ok: true, added: own.items.length, own: own.items.length, left: 0, aiError: e instanceof PlanError ? e.message : "A IA não completou as outras vagas." };
+      throw e;
+    }
+    const { error } = await supabase.from("posts").insert(items.map(toRow));
     if (error) return { ok: false, error: "Não foi possível salvar os temas." };
     refresh(slug);
-    return { ok: true, added: rows.length };
+    return { ok: true, added: own.items.length + items.length, own: own.items.length, left: own.left.length };
   } catch (e) {
     if (!(e instanceof PlanError)) console.error("suggestPlan", e instanceof Error ? e.message : e);
     return { ok: false, error: e instanceof PlanError ? e.message : "Não foi possível sugerir temas agora." };
+  }
+}
+
+const themeInput = z.string().trim().min(3, "Escreva o tema.").max(120, "O tema passa de 120 caracteres.");
+
+/** Troca o tema de um item. A legenda e a arte já geradas continuam; gere de novo para acompanhar o tema novo. */
+export async function saveTheme(slug: string, postId: string, raw: string): Promise<Result> {
+  try {
+    const { tenant, supabase } = await editor(slug);
+    const parsed = themeInput.safeParse(raw);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+    const { data, error } = await supabase
+      .from("posts")
+      .update({ theme: parsed.data.replace(/\s+/g, " ") })
+      .eq("tenant_id", tenant.id)
+      .eq("id", uuid.parse(postId))
+      .in("status", [...EDITABLE, "pending_approval", "scheduled"])
+      .select("id");
+    if (error || !data?.length) return { ok: false, error: "Não foi possível salvar o tema." };
+    refresh(slug);
+    revalidatePath(`/${slug}/planejamento/${postId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof PlanError ? e.message : "Não foi possível salvar o tema." };
   }
 }
 

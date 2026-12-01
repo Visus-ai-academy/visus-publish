@@ -41,6 +41,33 @@ export function toItems(out: z.infer<typeof themesOutputSchema>, slots: MonthSlo
   return items.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
 
+/** Lista de temas escrita pela equipe: uma linha por tema, sem marcadores nem numeração, sem repetidos. */
+export function parseThemeList(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const theme = line
+      .replace(/^\s*(?:[-*•–]|\d{1,3}[.)-])\s*/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+    if (theme.length < 3 || seen.has(theme.toLowerCase())) continue;
+    seen.add(theme.toLowerCase());
+    out.push(theme);
+  }
+  return out;
+}
+
+/** Põe os temas da equipe nas primeiras vagas, em ordem. Devolve as vagas que sobraram e os temas que não couberam. */
+export function assignOwnThemes(themes: string[], slots: MonthSlot[]): { items: ThemeItem[]; rest: MonthSlot[]; left: string[] } {
+  const n = Math.min(themes.length, slots.length);
+  return {
+    items: slots.slice(0, n).map((slot, k) => ({ date: slot.date, day: slot.day, time: slot.time, format: slot.format, theme: themes[k] })),
+    rest: slots.slice(n),
+    left: themes.slice(n),
+  };
+}
+
 export type ThemesPromptInput = {
   monthLabel: string;
   username: string;
@@ -55,13 +82,25 @@ export type ThemesPromptInput = {
 
 const WORD: Record<Format, string> = { image: "foto", carousel: "carrossel", reels: "reels", story: "stories" };
 
+/** Fórmulas que denunciam texto de IA nos temas. */
+const THEME_CLICHES = [
+  '"Descubra", "desvende", "o poder de", "o segredo de", "revolucione", "transforme", "eleve", "potencialize", "desbloqueie"',
+  '"guia definitivo", "tudo o que você precisa saber", "no mundo de hoje", "na era digital", "do jeito certo"',
+  'títulos no molde "X: como Y faz Z" ou com dois-pontos em todos os temas',
+  'começar vários temas com "Como", "O que", "Por que" ou com número',
+];
+
 export function themesPrompt(i: ThemesPromptInput): { system: string; user: string } {
   const b = i.brand ?? {};
   const system = [
-    "Você é estrategista de conteúdo para Instagram e escreve em português do Brasil.",
+    "Você é o social media da própria marca, não um robô de conteúdo. Escreve em português do Brasil, do jeito que gente de verdade fala no Instagram.",
     `Monte um calendário editorial: dê um tema para cada uma das ${i.slots.length} vagas abaixo, já com dia, horário e formato definidos.`,
-    "Varie os assuntos (dicas, bastidores, institucional, perguntas frequentes, prova de autoridade) e combine o tema com o formato da vaga.",
-    "tema: título curto e específico, até 80 caracteres, sem hashtag nem emoji. Não repita temas.",
+    "Cada tema nasce de uma situação concreta do dia a dia do público: uma dúvida que ele faz, um erro que comete, uma cena que reconhece, uma opinião da marca, um bastidor real. Nada genérico que serviria para qualquer empresa.",
+    "Varie o tipo (dica prática, bastidor, opinião, pergunta frequente, caso do dia a dia, prova de autoridade) e a forma de escrever: pergunta, frase de efeito, afirmação direta, fala do cliente entre aspas.",
+    `Evite clichês de IA: ${THEME_CLICHES.join("; ")}.`,
+    "Combine o tema com o formato: Stories pede algo rápido e próximo (enquete, bastidor, pergunta); Reels, algo que se mostra em movimento; carrossel, um passo a passo ou lista; foto, uma ideia só.",
+    "tema: título curto e específico, até 80 caracteres, sem hashtag nem emoji. Não repita temas nem a mesma estrutura de frase em sequência.",
+    "Se houver orientação de quem planeja, ela manda: todos os temas precisam tratar do que ela pede. Nomes próprios na orientação (produtos, serviços, marcas, campanhas) são da conta: use-os como estão, sem traduzir nem interpretar o significado das palavras.",
     'Responda só com JSON: {"temas": [{"vaga": number, "tema": string}]}, uma entrada por vaga.',
     b.is_healthcare ? "Perfil de saúde: siga a publicidade médica do CFM/CRO (sem promessa de resultado, antes e depois, preço ou superlativo)." : "",
   ]
@@ -76,7 +115,7 @@ export function themesPrompt(i: ThemesPromptInput): { system: string; user: stri
     b.forbidden_topics ? `Não fale de: ${b.forbidden_topics}` : "",
     i.existing.length ? `Já planejados (não repita): ${i.existing.slice(0, 80).join("; ")}` : "",
     i.learnings?.length ? `A análise do desempenho da conta mostrou que funciona melhor (priorize): ${i.learnings.join("; ")}` : "",
-    i.hint ? `Orientação: ${i.hint}` : "",
+    i.hint ? `Orientação obrigatória de quem planeja: ${i.hint}` : "",
     `Vagas:\n${vagas.join("\n")}`,
   ]
     .filter(Boolean)
@@ -86,16 +125,35 @@ export function themesPrompt(i: ThemesPromptInput): { system: string; user: stri
 
 export const ASPECT: Record<Format, "4:5" | "9:16"> = { image: "4:5", carousel: "4:5", reels: "9:16", story: "9:16" };
 
+/** O que deixa a arte com "cara de IA". Vale para a arte e para o quadro inicial do vídeo. */
+export const IMAGE_AVOID =
+  "Evite tudo o que entrega imagem de IA: hologramas, circuitos, cérebros digitais, robôs, chips escrito IA, ícones flutuando, telas brilhando com gráficos, interfaces inventadas, neon, brilho e partículas mágicas, gradientes roxo e azul, ícones 3D de massinha, tudo perfeito e simétrico demais, pele de plástico, sorriso de banco de imagem, cores saturadas demais.";
+
 /** Prompt da arte: tema + brief visual + proporção + texto curto a escrever na imagem. */
-export function imagePrompt(i: { theme: string; title: string; body?: string; format: Format; brand?: Brand | null; slide?: { n: number; total: number }; hint?: string }): string {
+export function imagePrompt(i: {
+  theme: string;
+  title: string;
+  body?: string;
+  format: Format;
+  brand?: Brand | null;
+  slide?: { n: number; total: number };
+  hint?: string;
+  /** Quadro inicial do vídeo: sem texto escrito. */
+  noText?: boolean;
+}): string {
   const b = i.brand ?? {};
   return [
-    `Arte para Instagram (${ASPECT[i.format]}${i.format === "story" ? ", Stories" : ", feed"}) sobre: ${i.theme}.`,
-    i.slide ? `Slide ${i.slide.n} de ${i.slide.total} de um carrossel; mantenha o mesmo estilo em todos os slides.` : "",
-    `Escreva na arte, em português do Brasil, com ortografia correta e letras legíveis: "${i.title}"${i.body ? ` e, menor, "${i.body}"` : ""}.`,
-    b.colors?.length ? `Cores da marca: ${b.colors.join(", ")}.` : "",
+    `Arte para Instagram (${ASPECT[i.format]}${i.format === "story" ? ", Stories" : i.format === "reels" ? ", Reels" : ", feed"}) sobre: ${i.theme}.`,
+    i.slide ? `Slide ${i.slide.n} de ${i.slide.total} de um carrossel; mantenha a mesma foto de base, a mesma tipografia e o mesmo layout em todos os slides.` : "",
+    "Estilo: fotografia real e editorial, como se um fotógrafo tivesse feito a foto para a marca. Uma cena concreta e cotidiana ligada ao tema, com pessoas, mãos, objetos ou lugares de verdade no Brasil. Luz natural, câmera full frame com lente 35 mm ou 50 mm, profundidade de campo rasa, um pouco de granulação, cores naturais, composição simples com espaço livre.",
+    "Ideias abstratas (tecnologia, gestão, IA, produtividade) aparecem pelo resultado humano: alguém trabalhando, conversando, anotando, decidindo. Nunca pela máquina.",
+    IMAGE_AVOID,
+    i.noText
+      ? "Sem texto escrito na imagem."
+      : `Escreva na arte, em português do Brasil, com ortografia correta e letras legíveis: "${i.title}"${i.body ? ` e, menor, "${i.body}"` : ""}. Tipografia de revista: uma fonte sem serifa limpa, no máximo dois tamanhos, alinhada à esquerda, direto sobre a área mais calma da foto ou numa faixa de cor sólida. Sem balões, selos, setas, contornos ou sombras no texto.`,
+    b.colors?.length ? `Cores da marca, como detalhe (faixa do texto, objeto da cena), sem tingir a foto toda: ${b.colors.join(", ")}.` : "",
     b.fonts?.length ? `Tipografia parecida com: ${b.fonts.join(", ")}.` : "",
-    "Visual limpo e profissional, boa margem nas bordas, sem logotipos de terceiros, sem marca d'água.",
+    "Boa margem nas bordas, sem logotipos de terceiros, sem marca d'água.",
     b.is_healthcare ? "Não mostre antes e depois, resultados de procedimentos nem pessoas em sofrimento." : "",
     i.hint ? `Pedido de ajuste de quem está postando (siga, sem quebrar as regras acima): ${i.hint}` : "",
   ]
@@ -108,7 +166,10 @@ export function videoPrompt(i: { theme: string; brand?: Brand | null; hint?: str
   const b = i.brand ?? {};
   return [
     `Vídeo vertical curto (9:16) para Reels do Instagram sobre: ${i.theme}.`,
-    i.fromImage ? "Anime a imagem inicial com movimento de câmera suave e natural, sem trocar de cena." : "Uma cena só, movimento de câmera suave, luz natural, visual profissional.",
+    i.fromImage
+      ? "Anime a imagem inicial com movimento de câmera suave e natural, sem trocar de cena."
+      : "Uma cena só e cotidiana, filmada como vídeo real de celular ou câmera na mão: luz natural, pessoas e lugares de verdade, movimento de câmera suave.",
+    "Sem cara de IA: nada de hologramas, telas brilhando, robôs, neon, partículas mágicas ou pele de plástico.",
     "Sem texto escrito na tela, sem logotipos de terceiros, sem marca d'água.",
     b.colors?.length ? `Use as cores da marca no cenário quando fizer sentido: ${b.colors.join(", ")}.` : "",
     b.tone ? `Clima do vídeo de acordo com o tom: ${b.tone}.` : "",

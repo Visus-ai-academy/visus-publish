@@ -60,6 +60,7 @@ export function captionPrompt(input: CaptionPromptInput): { system: string; user
       ? "Olhe a mídia enviada e escreva o tema e a legenda de um post do Instagram sobre o que ela mostra."
       : "Escreva a legenda de um post do Instagram sobre o tema dado.",
     "Não invente fatos específicos (nomes, preços, datas, lugares, números).",
+    "Escreva como uma pessoa da marca falando com o público: frases curtas, palavras do dia a dia, um exemplo concreto. Evite clichês de texto de IA: \"no mundo de hoje\", \"descubra\", \"desvende\", \"transforme\", \"potencialize\", \"Você sabia que\", \"não é só X, é Y\", travessões em excesso, emoji em toda linha e listas com emoji.",
     input.audio ? "Se houver fala no áudio, use o que é dito como base principal do tema e da legenda, sem copiar trechos longos." : "",
     carousel
       ? 'Responda só com JSON no formato {"tema": string, "legenda": string, "hashtags": string[], "riscos": string[], "slides": [{"titulo": string, "texto": string}]}.'

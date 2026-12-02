@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { complianceFor, SuggestError, suggestCaption, suggestInputSchema, type Suggestion } from "@/lib/ai/caption";
 import { providersFromEnv } from "@/lib/ai/providers";
+import { drainGenerationQueue } from "@/lib/ai/queue";
 import { can } from "@/lib/auth/permissions";
 import { DELETABLE_STATUSES, reviewPost, transitionPost } from "@/lib/posts/transitions";
 import { draftSchema, kindOf, storagePath, validateFiles } from "@/lib/posts/upload";
@@ -224,4 +226,31 @@ export async function review(slug: string, postId: string, approve: boolean, not
   } catch {
     return { ok: false, error: "Não foi possível registrar a decisão." };
   }
+}
+
+const regenerateSchema = z.object({
+  only: z.enum(["caption", "image"]).optional(),
+  hint: z.string().trim().max(500, "A orientação passa de 500 caracteres.").optional(),
+});
+
+/**
+ * Aprovações → Gerar de novo: o post sai da aprovação e entra na fila de geração em segundo plano,
+ * refazendo a legenda, a arte ou os dois, com a orientação para a IA. Quando termina, volta para cá.
+ */
+export async function regenerateFromReview(slug: string, postId: string, raw: unknown): Promise<Result> {
+  const { role, supabase } = await resolveTenant(slug);
+  if (!can(role, "edit_content")) return { ok: false, error: "Seu papel não permite gerar de novo. Reprove com uma orientação para a equipe." };
+  const parsed = regenerateSchema.safeParse(raw ?? {});
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { only, hint } = parsed.data;
+  const { error } = await supabase.rpc("enqueue_regeneration", { p_post: uuid.parse(postId), p_only: only, p_hint: hint || undefined });
+  if (error) {
+    if (error.code === "55P03") return { ok: false, error: "Este post já está na fila de geração." };
+    if (error.code === "42883" || error.code === "PGRST202") return { ok: false, error: "Esta opção ainda não foi ativada no banco. Fale com o administrador." };
+    return { ok: false, error: "Não foi possível pedir uma nova versão agora." };
+  }
+  after(() => drainGenerationQueue(createAdminClient(), { providers: providersFromEnv() }));
+  refresh(slug);
+  revalidatePath(`/${slug}/planejamento`);
+  return { ok: true };
 }

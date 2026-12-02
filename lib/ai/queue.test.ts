@@ -11,7 +11,7 @@ vi.mock("./plan", () => ({
   PlanError: class PlanError extends Error {},
 }));
 
-const { latestBatch, processGenerationQueue, stopsBatch } = await import("./queue");
+const { latestBatch, processGenerationQueue, requestOptions, stopsBatch } = await import("./queue");
 
 type Req = { id: string; tenant_id: string; post_id: string; batch_id: string; status: string };
 
@@ -123,5 +123,23 @@ describe("resumo do lote", () => {
   it("reconhece erros que valem para o lote todo", () => {
     expect(stopsBatch("Créditos insuficientes para gerar.")).toBe(true);
     expect(stopsBatch("A arte falhou.")).toBe(false);
+  });
+});
+
+describe("o que refazer no pedido", () => {
+  it("lê legenda/arte e orientação; pedido antigo ou inválido gera tudo", () => {
+    expect(requestOptions({ only: "image", hint: "sem pessoa", source: "review" })).toEqual({ only: "image", hint: "sem pessoa" });
+    expect(requestOptions({ only: "caption", hint: "" })).toEqual({ only: "caption", hint: undefined });
+    expect(requestOptions({})).toEqual({ only: undefined, hint: undefined });
+    expect(requestOptions(undefined)).toEqual({ only: undefined, hint: undefined });
+    expect(requestOptions({ only: "tudo" })).toEqual({});
+  });
+
+  it("passa as opções do pedido para a geração", async () => {
+    const queue = [{ ...req("1"), options: { only: "caption", hint: "mais curta" } }];
+    generatePost.mockResolvedValueOnce({ status: "pending_approval" });
+    const { db } = fakeDb(queue);
+    await processGenerationQueue(db);
+    expect(generatePost).toHaveBeenCalledWith(db, "t1", "p-1", expect.objectContaining({ only: "caption", hint: "mais curta" }));
   });
 });

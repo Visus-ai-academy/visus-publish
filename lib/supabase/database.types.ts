@@ -546,6 +546,7 @@ export type Database = {
           error: string | null;
           finished_at: string | null;
           id: string;
+          options: Json;
           post_id: string;
           requested_by: string | null;
           started_at: string | null;
@@ -560,6 +561,7 @@ export type Database = {
           error?: string | null;
           finished_at?: string | null;
           id?: string;
+          options?: Json;
           post_id: string;
           requested_by?: string | null;
           started_at?: string | null;
@@ -573,6 +575,7 @@ export type Database = {
           error?: string | null;
           finished_at?: string | null;
           id?: string;
+          options?: Json;
           post_id?: string;
           requested_by?: string | null;
           started_at?: string | null;
@@ -1290,6 +1293,7 @@ export type Database = {
         Returns: Database["public"]["Tables"]["generation_requests"]["Row"][];
       };
       enqueue_generation: { Args: { p_posts: string[]; p_tenant: string }; Returns: { batch_id: string; queued: number }[] };
+      enqueue_regeneration: { Args: { p_hint?: string; p_only?: string; p_post: string }; Returns: string };
       start_generation_request: { Args: { p_request: string }; Returns: boolean };
       charge_credits: { Args: { p_amount: number; p_reason: string; p_tenant: string }; Returns: number };
       claim_awaiting_confirmation: {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import type { Database } from "@/lib/supabase/database.types";
-import { generatePost, PlanError } from "./plan";
+import { generatePost, PlanError, type RegenerateOpts } from "./plan";
 import type { ProvidersConfig } from "./providers";
 import { AiProviderError } from "./providers/types";
 
@@ -12,6 +13,13 @@ export const START_BUDGET_MS = 100_000;
 
 /** Erros que valem para o lote inteiro: sem chave de IA ou sem créditos não adianta seguir. */
 export const stopsBatch = (error: string) => /configurada|chave|créditos/i.test(error);
+
+/** O que refazer, gravado no pedido (Aprovações → Gerar de novo). Pedido antigo ou inválido = tudo. */
+const optionsSchema = z.object({ only: z.enum(["caption", "image"]).optional(), hint: z.string().max(500).optional() });
+export function requestOptions(raw: unknown): RegenerateOpts {
+  const r = optionsSchema.safeParse(raw ?? {});
+  return r.success ? { only: r.data.only, hint: r.data.hint || undefined } : {};
+}
 
 export type RequestResult = { id: string; postId: string; ok: boolean; error?: string };
 
@@ -32,7 +40,7 @@ async function run(db: Db, req: Request, providers?: ProvidersConfig): Promise<R
   }
   if (!started) return null; // o post mudou de status; o banco já fechou o pedido
 
-  const r = await generatePost(db, req.tenant_id, req.post_id, { providers }).catch((e: unknown) => ({
+  const r = await generatePost(db, req.tenant_id, req.post_id, { providers, ...requestOptions(req.options) }).catch((e: unknown) => ({
     status: "generation_failed",
     error: e instanceof PlanError || e instanceof AiProviderError ? e.message : "Não foi possível gerar agora. Tente de novo.",
   }));

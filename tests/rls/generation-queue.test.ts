@@ -73,4 +73,30 @@ describe("fila de geração", () => {
     ok(await service.from("generation_requests").update({ status: "done" }).eq("id", req!.id));
     expect(must(await service.rpc("start_generation_request", { p_request: req!.id }))).toBe(false);
   });
+
+  it("Gerar de novo na aprovação: tira da aprovação, guarda o que refazer e respeita papel e cliente", async () => {
+    const id = await post(tenant, account);
+    ok(await service.from("posts").update({ status: "pending_approval" }).eq("id", id));
+    const theirs = await post(other, otherAccount);
+    ok(await service.from("posts").update({ status: "pending_approval" }).eq("id", theirs));
+
+    // Aprovador sem papel de edição e gente de outro cliente não pedem
+    expect((await approver.client.rpc("enqueue_regeneration", { p_post: id })).error?.code).toBe("42501");
+    expect((await outsider.client.rpc("enqueue_regeneration", { p_post: id })).error?.code).toBe("42501");
+    expect((await editor.client.rpc("enqueue_regeneration", { p_post: theirs })).error?.code).toBe("42501");
+    expect((await editor.client.rpc("enqueue_regeneration", { p_post: id, p_only: "tudo" })).error?.code).toBe("22023");
+
+    must(await editor.client.rpc("enqueue_regeneration", { p_post: id, p_only: "image", p_hint: "  sem pessoa na foto " }));
+    const p = must(await service.from("posts").select("status").eq("id", id).single());
+    expect(p.status).toBe("rejected");
+    const ev = must(await service.from("post_events").select("actor, from_status, to_status, note").eq("post_id", id).order("created_at", { ascending: false }).limit(1).single());
+    expect(ev).toMatchObject({ actor: editor.id, from_status: "pending_approval", to_status: "rejected", note: "gerar de novo: sem pessoa na foto" });
+    const req = must(await editor.client.from("generation_requests").select("status, options").eq("post_id", id).single());
+    expect(req).toMatchObject({ status: "queued", options: { only: "image", hint: "sem pessoa na foto", source: "review" } });
+    // Duas vezes não entra
+    expect((await editor.client.rpc("enqueue_regeneration", { p_post: id })).error?.code).toBe("55P03");
+
+    // Post de outro cliente segue intacto
+    expect(must(await service.from("posts").select("status").eq("id", theirs).single()).status).toBe("pending_approval");
+  });
 });
